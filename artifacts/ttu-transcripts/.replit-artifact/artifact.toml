@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "TTU Transcript Requests"
+description = "A secure transcript request and tracking portal for Takoradi Technical University applicants, the authorized university host, and administrators. Applicants can submit and track transcript requests, while staff manage verification, university processing, delivery, pricing, and financial oversight."
+version = "1.0.0"
+id = "artifacts/ttu-transcripts"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25875
+
+[services.development]
+run = "pnpm --filter @workspace/ttu-transcripts run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ttu-transcripts", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ttu-transcripts/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25875"
+BASE_PATH = "/"

@@ -10,6 +10,14 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: transcript-requests
+    description: Applicant transcript request and tracking operations
+  - name: staff
+    description: Authorized host workflow operations
+  - name: administration
+    description: Administrator pricing and oversight operations
+  - name: storage
+    description: Private document upload and download operations
 paths:
   /healthz:
     get:
@@ -24,7 +32,518 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /services:
+    get:
+      operationId: listTranscriptServices
+      tags: [transcript-requests]
+      summary: List available transcript services
+      responses:
+        "200":
+          description: Active transcript services
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TranscriptService"
+  /quote:
+    get:
+      operationId: getRequestQuote
+      tags: [transcript-requests]
+      summary: Calculate a server-owned request quote
+      parameters:
+        - name: transcriptType
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/TranscriptType"
+        - name: copyCount
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+        - name: deliveryMethod
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/DeliveryMethod"
+        - name: deliveryRegion
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Calculated price in Ghana cedis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestQuote"
+        "400":
+          description: Invalid or unavailable quote options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /delivery-rates:
+    get:
+      operationId: listDeliveryRates
+      tags: [delivery]
+      summary: List active courier delivery regions and fees
+      responses:
+        "200":
+          description: Active delivery regions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeliveryRate"
+        "500":
+          description: Service error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /dashboard:
+    get:
+      operationId: getDashboardSummary
+      tags: [transcript-requests]
+      summary: Get the signed-in user's role and dashboard summary
+      responses:
+        "200":
+          description: Dashboard summary scoped to the user's role
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders:
+    get:
+      operationId: listMyRequests
+      tags: [transcript-requests]
+      summary: List requests visible to the signed-in applicant
+      responses:
+        "200":
+          description: Applicant's requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TranscriptRequest"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      operationId: createTranscriptRequest
+      tags: [transcript-requests]
+      summary: Create a transcript request with a server-calculated price snapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranscriptRequestInput"
+      responses:
+        "201":
+          description: Request created in awaiting-payment state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptRequest"
+        "400":
+          description: Missing or invalid request information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/{orderId}:
+    get:
+      operationId: getTranscriptRequest
+      tags: [transcript-requests]
+      summary: Get a request visible to the signed-in user
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Request detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptRequest"
+        "404":
+          description: Request not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/{orderId}/timeline:
+    get:
+      operationId: getRequestTimeline
+      tags: [transcript-requests]
+      summary: Get the audit timeline for a request
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Ordered status history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RequestTimelineEntry"
+        "404":
+          description: Request not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/{orderId}/cancel:
+    post:
+      operationId: cancelTranscriptRequest
+      tags: [transcript-requests]
+      summary: Cancel the signed-in applicant's unpaid request
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Cancelled request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptRequest"
+        "400":
+          description: Only an unpaid request can be cancelled by its applicant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Request not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/{orderId}/checkout:
+    post:
+      operationId: startRequestCheckout
+      tags: [transcript-requests]
+      summary: Start provider checkout for an unpaid request
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Provider checkout URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSession"
+        "400":
+          description: Request is not eligible for payment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Payment provider is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /host/queue:
+    get:
+      operationId: listHostQueue
+      tags: [staff]
+      summary: List paid requests for the authorized host
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RequestStatus"
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+      responses:
+        "200":
+          description: Host work queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TranscriptRequest"
+        "403":
+          description: Host or administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /host/orders/{orderId}/status:
+    post:
+      operationId: updateRequestStatus
+      tags: [staff]
+      summary: Move a request through an authorized workflow transition
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestStatusUpdate"
+      responses:
+        "200":
+          description: Updated request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptRequest"
+        "400":
+          description: Invalid transition or missing required evidence
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Host or administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/pricing:
+    get:
+      operationId: getAdminPricing
+      tags: [administration]
+      summary: Get configured service prices and delivery rates
+      responses:
+        "200":
+          description: Current pricing configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PricingConfiguration"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/pricing/services/{transcriptType}:
+    patch:
+      operationId: updateServicePricing
+      tags: [administration]
+      summary: Update a transcript service price
+      parameters:
+        - name: transcriptType
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/TranscriptType"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TranscriptServiceUpdate"
+      responses:
+        "200":
+          description: Updated service configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranscriptService"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/pricing/delivery-rates/{regionKey}:
+    patch:
+      operationId: updateDeliveryRate
+      tags: [administration]
+      summary: Update a courier delivery rate
+      parameters:
+        - name: regionKey
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 80
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryRateUpdate"
+      responses:
+        "200":
+          description: Updated delivery rate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryRate"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/pricing/delivery-rates:
+    post:
+      operationId: createDeliveryRate
+      tags: [administration]
+      summary: Add a courier delivery region and fee
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeliveryRateInput"
+      responses:
+        "201":
+          description: Created delivery rate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryRate"
+        "400":
+          description: Invalid or duplicate delivery region
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/accounts:
+    post:
+      operationId: assignStaffRole
+      tags: [administration]
+      summary: Assign host or administrator access to a registered account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffRoleInput"
+      responses:
+        "200":
+          description: Account role updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffAccount"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /storage/uploads/request-url:
+    post:
+      operationId: requestUploadUrl
+      tags: [storage]
+      summary: Request a signed upload URL for a private document
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadUrlInput"
+      responses:
+        "200":
+          description: Signed upload URL and private object path
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadUrl"
+        "400":
+          description: Unsupported document type, file size, or content type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /storage/objects/{objectPath}:
+    get:
+      operationId: getPrivateDocument
+      tags: [storage]
+      summary: Download a private document the user is authorized to access
+      parameters:
+        - name: objectPath
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Private document bytes
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Not authorized to access this document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Document not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 components:
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +552,419 @@ components:
           type: string
       required:
         - status
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    TranscriptType:
+      type: string
+      enum: [academic, english_proficiency, foreign_transcript]
+    DeliveryMethod:
+      type: string
+      enum: [digital, courier]
+    RequestStatus:
+      type: string
+      enum:
+        - awaiting_payment
+        - paid
+        - verifying
+        - processing
+        - collected
+        - dispatched
+        - completed
+        - issue
+        - cancelled
+        - refunded
+    AccountRole:
+      type: string
+      enum: [applicant, host, admin]
+    StudentCategory:
+      type: string
+      enum: [hnd, degree, top_up, regular, evening, weekend]
+    ApplicantStatus:
+      type: string
+      enum: [continuing, graduate]
+    TranscriptService:
+      type: object
+      properties:
+        type:
+          $ref: "#/components/schemas/TranscriptType"
+        name:
+          type: string
+        description:
+          type: string
+        priceGhs:
+          type: ["number", "null"]
+        currency:
+          type: string
+          enum: [GHS]
+        expectedDaysMin:
+          type: ["integer", "null"]
+        expectedDaysMax:
+          type: ["integer", "null"]
+        active:
+          type: boolean
+      required: [type, name, description, priceGhs, currency, expectedDaysMin, expectedDaysMax, active]
+    DeliveryRate:
+      type: object
+      properties:
+        regionKey:
+          type: string
+        regionName:
+          type: string
+        feeGhs:
+          type: number
+        expectedDaysMin:
+          type: ["integer", "null"]
+        expectedDaysMax:
+          type: ["integer", "null"]
+        active:
+          type: boolean
+      required: [regionKey, regionName, feeGhs, expectedDaysMin, expectedDaysMax, active]
+    RequestQuote:
+      type: object
+      properties:
+        transcriptType:
+          $ref: "#/components/schemas/TranscriptType"
+        copyCount:
+          type: integer
+        deliveryMethod:
+          $ref: "#/components/schemas/DeliveryMethod"
+        deliveryRegion:
+          type: ["string", "null"]
+        serviceFeeGhs:
+          type: number
+        deliveryFeeGhs:
+          type: number
+        totalGhs:
+          type: number
+        currency:
+          type: string
+          enum: [GHS]
+      required: [transcriptType, copyCount, deliveryMethod, deliveryRegion, serviceFeeGhs, deliveryFeeGhs, totalGhs, currency]
+    TranscriptRequestInput:
+      type: object
+      properties:
+        transcriptType:
+          $ref: "#/components/schemas/TranscriptType"
+        copyCount:
+          type: integer
+          minimum: 1
+          maximum: 10
+        deliveryMethod:
+          $ref: "#/components/schemas/DeliveryMethod"
+        deliveryRegion:
+          type: ["string", "null"]
+        studentName:
+          type: string
+          minLength: 2
+          maxLength: 160
+        studentIndex:
+          type: string
+          minLength: 2
+          maxLength: 60
+        studentCategory:
+          $ref: "#/components/schemas/StudentCategory"
+        programme:
+          type: string
+          minLength: 2
+          maxLength: 160
+        department:
+          type: ["string", "null"]
+        applicantStatus:
+          $ref: "#/components/schemas/ApplicantStatus"
+        admissionYear:
+          type: integer
+          minimum: 1950
+          maximum: 2100
+        completionYear:
+          type: ["integer", "null"]
+        phone:
+          type: string
+          minLength: 7
+          maxLength: 40
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        identityObjectPath:
+          type: string
+          minLength: 1
+        supportingObjectPath:
+          type: ["string", "null"]
+        foreignInstitution:
+          type: ["string", "null"]
+        foreignCountry:
+          type: ["string", "null"]
+        recipientName:
+          type: ["string", "null"]
+        recipientPhone:
+          type: ["string", "null"]
+        deliveryCity:
+          type: ["string", "null"]
+        deliveryAddress:
+          type: ["string", "null"]
+      required:
+        - transcriptType
+        - copyCount
+        - deliveryMethod
+        - deliveryRegion
+        - studentName
+        - studentIndex
+        - studentCategory
+        - programme
+        - department
+        - applicantStatus
+        - admissionYear
+        - completionYear
+        - phone
+        - reason
+        - identityObjectPath
+        - supportingObjectPath
+        - foreignInstitution
+        - foreignCountry
+        - recipientName
+        - recipientPhone
+        - deliveryCity
+        - deliveryAddress
+    TranscriptRequest:
+      allOf:
+        - $ref: "#/components/schemas/TranscriptRequestInput"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            trackingCode:
+              type: string
+            status:
+              $ref: "#/components/schemas/RequestStatus"
+            serviceFeeGhs:
+              type: number
+            deliveryFeeGhs:
+              type: number
+            totalGhs:
+              type: number
+            currency:
+              type: string
+              enum: [GHS]
+            courierName:
+              type: ["string", "null"]
+            courierTrackingNumber:
+              type: ["string", "null"]
+            issueReason:
+              type: ["string", "null"]
+            transcriptObjectPath:
+              type: ["string", "null"]
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+          required:
+            - id
+            - trackingCode
+            - status
+            - serviceFeeGhs
+            - deliveryFeeGhs
+            - totalGhs
+            - currency
+            - courierName
+            - courierTrackingNumber
+            - issueReason
+            - transcriptObjectPath
+            - createdAt
+            - updatedAt
+    RequestTimelineEntry:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        previousStatus:
+          type: ["string", "null"]
+          enum:
+            - null
+            - awaiting_payment
+            - paid
+            - verifying
+            - processing
+            - collected
+            - dispatched
+            - completed
+            - issue
+            - cancelled
+            - refunded
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        actorRole:
+          $ref: "#/components/schemas/AccountRole"
+        note:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, previousStatus, status, actorRole, note, createdAt]
+    DashboardSummary:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/AccountRole"
+        totalRequests:
+          type: integer
+        activeRequests:
+          type: integer
+        completedRequests:
+          type: integer
+        awaitingPayment:
+          type: integer
+        recentRequests:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptRequest"
+      required: [role, totalRequests, activeRequests, completedRequests, awaitingPayment, recentRequests]
+    RequestStatusUpdate:
+      type: object
+      properties:
+        status:
+          $ref: "#/components/schemas/RequestStatus"
+        note:
+          type: ["string", "null"]
+          maxLength: 2000
+        courierName:
+          type: ["string", "null"]
+        courierTrackingNumber:
+          type: ["string", "null"]
+        transcriptObjectPath:
+          type: ["string", "null"]
+      required: [status, note, courierName, courierTrackingNumber, transcriptObjectPath]
+    CheckoutSession:
+      type: object
+      properties:
+        checkoutUrl:
+          type: string
+          format: uri
+        reference:
+          type: string
+      required: [checkoutUrl, reference]
+    PricingConfiguration:
+      type: object
+      properties:
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptService"
+        deliveryRates:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeliveryRate"
+      required: [services, deliveryRates]
+    TranscriptServiceUpdate:
+      type: object
+      properties:
+        priceGhs:
+          type: number
+          minimum: 0
+        expectedDaysMin:
+          type: integer
+          minimum: 1
+        expectedDaysMax:
+          type: integer
+          minimum: 1
+        active:
+          type: boolean
+      required: [priceGhs, expectedDaysMin, expectedDaysMax, active]
+    DeliveryRateUpdate:
+      type: object
+      properties:
+        regionName:
+          type: string
+          minLength: 2
+          maxLength: 80
+        feeGhs:
+          type: number
+          minimum: 0
+        expectedDaysMin:
+          type: integer
+          minimum: 1
+        expectedDaysMax:
+          type: integer
+          minimum: 1
+        active:
+          type: boolean
+      required: [regionName, feeGhs, expectedDaysMin, expectedDaysMax, active]
+    DeliveryRateInput:
+      type: object
+      properties:
+        regionKey:
+          type: string
+          minLength: 2
+          maxLength: 80
+        regionName:
+          type: string
+          minLength: 2
+          maxLength: 80
+        feeGhs:
+          type: number
+          minimum: 0
+        expectedDaysMin:
+          type: integer
+          minimum: 1
+        expectedDaysMax:
+          type: integer
+          minimum: 1
+        active:
+          type: boolean
+      required: [regionKey, regionName, feeGhs, expectedDaysMin, expectedDaysMax, active]
+    StaffRoleInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [host, admin, applicant]
+      required: [email, role]
+    StaffAccount:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: "#/components/schemas/AccountRole"
+      required: [email, role]
+    UploadUrlInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+        contentType:
+          type: string
+          enum: [application/pdf, image/jpeg, image/png]
+        documentType:
+          type: string
+          enum: [identity, supporting_letter, transcript_scan]
+      required: [name, size, contentType, documentType]
+    UploadUrl:
+      type: object
+      properties:
+        uploadURL:
+          type: string
+          format: uri
+        objectPath:
+          type: string
+        metadata:
+          $ref: "#/components/schemas/UploadUrlInput"
+      required: [uploadURL, objectPath, metadata]
 
