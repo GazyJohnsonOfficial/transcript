@@ -1,0 +1,1 @@
+- [TTU service boundary](ttu-service-boundary.md) — this portal coordinates transcript requests; TTU staff issue records, and only approved fees and turnaround terms may be shown.

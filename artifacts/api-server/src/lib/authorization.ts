@@ -25,12 +25,27 @@ async function resolveRole(userId: string): Promise<AccountRole> {
     .where(eq(userRolesTable.clerkUserId, userId))
     .limit(1);
 
-  if (existing) return existing.role;
+  const adminEmail = process.env.TTU_ADMIN_EMAIL?.trim().toLowerCase();
+  if (existing) {
+    if (adminEmail && existing.role !== "admin") {
+      const clerkUser = await clerkClient.users.getUser(userId);
+      const primaryEmail =
+        clerkUser.emailAddresses.find(
+          (address) => address.id === clerkUser.primaryEmailAddressId,
+        )?.emailAddress ?? null;
+      if (primaryEmail?.toLowerCase() === adminEmail) {
+        await db
+          .update(userRolesTable)
+          .set({ email: primaryEmail, role: "admin", updatedAt: new Date() })
+          .where(eq(userRolesTable.clerkUserId, userId));
+        return "admin";
+      }
+    }
+    return existing.role;
+  }
 
   let role: AccountRole = "applicant";
   let email: string | null = null;
-  const adminEmail = process.env.TTU_ADMIN_EMAIL?.trim().toLowerCase();
-
   if (adminEmail) {
     const clerkUser = await clerkClient.users.getUser(userId);
     email =
