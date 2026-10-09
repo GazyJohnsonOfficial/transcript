@@ -443,10 +443,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
   /admin/accounts:
+    get:
+      operationId: listStaffAccounts
+      tags: [administration]
+      summary: List accounts with host or administrator access
+      responses:
+        "200":
+          description: Current staff access assignments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StaffAccount"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
     post:
       operationId: assignStaffRole
       tags: [administration]
-      summary: Assign host or administrator access to a registered account
+      summary: Set the access role for a registered account by email
       requestBody:
         required: true
         content:
@@ -462,6 +481,49 @@ paths:
                 $ref: "#/components/schemas/StaffAccount"
         "403":
           description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/accounts/{clerkUserId}:
+    patch:
+      operationId: updateStaffRole
+      tags: [administration]
+      summary: Change or revoke a staff account role
+      parameters:
+        - name: clerkUserId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffRoleUpdate"
+      responses:
+        "200":
+          description: Updated staff account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StaffAccount"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Staff account not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Role change would remove the last administrator
           content:
             application/json:
               schema:
@@ -929,15 +991,24 @@ components:
           type: string
           enum: [host, admin, applicant]
       required: [email, role]
+    StaffRoleUpdate:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/AccountRole"
+      required: [role]
     StaffAccount:
       type: object
       properties:
-        email:
+        clerkUserId:
           type: string
+          minLength: 1
+        email:
+          type: ["string", "null"]
           format: email
         role:
           $ref: "#/components/schemas/AccountRole"
-      required: [email, role]
+      required: [clerkUserId, email, role]
     UploadUrlInput:
       type: object
       properties:

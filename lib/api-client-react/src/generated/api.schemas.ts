@@ -340,8 +340,15 @@ export interface StaffRoleInput {
   role: StaffRoleInputRole;
 }
 
+export interface StaffRoleUpdate {
+  role: AccountRole;
+}
+
 export interface StaffAccount {
-  email: string;
+  /** @minLength 1 */
+  clerkUserId: string;
+  /** @nullable */
+  email: string | null;
   role: AccountRole;
 }
 

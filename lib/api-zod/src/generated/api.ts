@@ -787,15 +787,57 @@ export const CreateDeliveryRateResponse = zod.object({
 
 
 /**
- * @summary Assign host or administrator access to a registered account
+ * @summary List accounts with host or administrator access
+ */
+
+
+
+export const ListStaffAccountsResponseItem = zod.object({
+  "clerkUserId": zod.string().min(1),
+  "email": zod.string().email().nullable(),
+  "role": zod.enum(['applicant', 'host', 'admin'])
+})
+export const ListStaffAccountsResponse = zod.array(ListStaffAccountsResponseItem)
+
+
+/**
+ * @summary Set the access role for a registered account by email
  */
 export const AssignStaffRoleBody = zod.object({
   "email": zod.string().email(),
   "role": zod.enum(['host', 'admin', 'applicant'])
 })
 
+
+
+
 export const AssignStaffRoleResponse = zod.object({
-  "email": zod.string().email(),
+  "clerkUserId": zod.string().min(1),
+  "email": zod.string().email().nullable(),
+  "role": zod.enum(['applicant', 'host', 'admin'])
+})
+
+
+/**
+ * @summary Change or revoke a staff account role
+ */
+
+
+
+export const UpdateStaffRoleParams = zod.object({
+  "clerkUserId": zod.coerce.string().min(1)
+})
+
+export const UpdateStaffRoleBody = zod.object({
+  "role": zod.enum(['applicant', 'host', 'admin'])
+})
+
+
+
+
+export const UpdateStaffRoleResponse = zod.object({
+  "clerkUserId": zod.string().min(1),
+  "email": zod.string().email().nullable(),
   "role": zod.enum(['applicant', 'host', 'admin'])
 })
 

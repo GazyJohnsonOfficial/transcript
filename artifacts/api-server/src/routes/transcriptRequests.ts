@@ -10,6 +10,7 @@ import {
   ne,
   notInArray,
   or,
+  sql,
 } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
@@ -32,6 +33,7 @@ import {
   ListHostQueueQueryParams,
   ListHostQueueResponse,
   ListMyRequestsResponse,
+  ListStaffAccountsResponse,
   ListTranscriptServicesResponse,
   UpdateDeliveryRateBody,
   UpdateDeliveryRateParams,
@@ -42,6 +44,9 @@ import {
   UpdateServicePricingBody,
   UpdateServicePricingParams,
   UpdateServicePricingResponse,
+  UpdateStaffRoleBody,
+  UpdateStaffRoleParams,
+  UpdateStaffRoleResponse,
 } from "@workspace/api-zod";
 import {
   deliveryRatesTable,
@@ -134,6 +139,78 @@ function rateToApi(row: typeof deliveryRatesTable.$inferSelect) {
     expectedDaysMax: row.expectedDaysMax,
     active: row.active,
   };
+}
+
+function staffAccountToApi(row: typeof userRolesTable.$inferSelect) {
+  return {
+    clerkUserId: row.clerkUserId,
+    email: row.email,
+    role: row.role,
+  };
+}
+
+async function setAccountRole(
+  clerkUserId: string,
+  email: string | null,
+  role: AccountRole,
+  actorUserId: string,
+  createIfMissing = false,
+) {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(126903047, 1)`);
+    if (createIfMissing) {
+      await tx
+        .insert(userRolesTable)
+        .values({ clerkUserId, email, role: "applicant" })
+        .onConflictDoNothing();
+    }
+
+    const [target] = await tx
+      .select()
+      .from(userRolesTable)
+      .where(eq(userRolesTable.clerkUserId, clerkUserId))
+      .for("update")
+      .limit(1);
+    if (!target) throw new ApiError(404, "Staff account not found.");
+
+    if (target.clerkUserId === actorUserId && target.role !== role) {
+      throw new ApiError(409, "You cannot change your own access role.");
+    }
+
+    if (target.role === "admin" && role !== "admin") {
+      const administrators = await tx
+        .select({ clerkUserId: userRolesTable.clerkUserId })
+        .from(userRolesTable)
+        .where(eq(userRolesTable.role, "admin"))
+        .for("update");
+      if (administrators.length <= 1) {
+        throw new ApiError(409, "The last administrator cannot be removed.");
+      }
+    }
+
+    if (role === "host") {
+      const [currentHost] = await tx
+        .select({ clerkUserId: userRolesTable.clerkUserId })
+        .from(userRolesTable)
+        .where(eq(userRolesTable.role, "host"))
+        .for("update")
+        .limit(1);
+      if (currentHost && currentHost.clerkUserId !== clerkUserId) {
+        await tx
+          .update(userRolesTable)
+          .set({ role: "applicant", updatedAt: new Date() })
+          .where(eq(userRolesTable.clerkUserId, currentHost.clerkUserId));
+      }
+    }
+
+    const [updated] = await tx
+      .update(userRolesTable)
+      .set({ email: email ?? target.email, role, updatedAt: new Date() })
+      .where(eq(userRolesTable.clerkUserId, clerkUserId))
+      .returning();
+    if (!updated) throw new ApiError(404, "Staff account not found.");
+    return updated;
+  });
 }
 
 function requestToApi(
@@ -1098,6 +1175,22 @@ router.patch(
   }),
 );
 
+router.get(
+  "/admin/accounts",
+  asyncRoute(async (req, res) => {
+    const principal = await requirePrincipal(req, res, ["admin"]);
+    if (!principal) return;
+    const accounts = await db
+      .select()
+      .from(userRolesTable)
+      .where(inArray(userRolesTable.role, STAFF_ROLES))
+      .orderBy(userRolesTable.role, userRolesTable.email);
+    res.json(
+      ListStaffAccountsResponse.parse(accounts.map(staffAccountToApi)),
+    );
+  }),
+);
+
 router.post(
   "/admin/accounts",
   asyncRoute(async (req, res) => {
@@ -1118,24 +1211,53 @@ router.post(
         (address) => address.id === user.primaryEmailAddressId,
       )?.emailAddress ?? body.data.email.trim().toLowerCase();
     try {
-      const [account] = await db
-        .insert(userRolesTable)
-        .values({
-          clerkUserId: user.id,
-          email,
-          role: body.data.role,
-        })
-        .onConflictDoUpdate({
-          target: userRolesTable.clerkUserId,
-          set: { email, role: body.data.role, updatedAt: new Date() },
-        })
-        .returning();
+      const account = await setAccountRole(
+        user.id,
+        email,
+        body.data.role,
+        principal.userId,
+        true,
+      );
       res.json(
         AssignStaffRoleResponse.parse({
+          clerkUserId: account.clerkUserId,
           email: account?.email ?? email,
           role: account?.role ?? body.data.role,
         }),
       );
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") {
+        sendApiError(res, 409, "Only one account can hold the authorized host role.");
+        return;
+      }
+      throw error;
+    }
+  }),
+);
+
+router.patch(
+  "/admin/accounts/:clerkUserId",
+  asyncRoute(async (req, res) => {
+    const principal = await requirePrincipal(req, res, ["admin"]);
+    if (!principal) return;
+    const params = UpdateStaffRoleParams.safeParse(req.params);
+    if (!params.success) {
+      sendApiError(res, 400, "Invalid staff account.");
+      return;
+    }
+    const body = UpdateStaffRoleBody.safeParse(req.body);
+    if (!body.success) {
+      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid access role.");
+      return;
+    }
+    try {
+      const account = await setAccountRole(
+        params.data.clerkUserId,
+        null,
+        body.data.role,
+        principal.userId,
+      );
+      res.json(UpdateStaffRoleResponse.parse(staffAccountToApi(account)));
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
         sendApiError(res, 409, "Only one account can hold the authorized host role.");

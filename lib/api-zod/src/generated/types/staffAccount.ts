@@ -8,6 +8,9 @@
 import type { AccountRole } from './accountRole';
 
 export interface StaffAccount {
-  email: string;
+  /** @minLength 1 */
+  clerkUserId: string;
+  /** @nullable */
+  email: string | null;
   role: AccountRole;
 }

@@ -28,6 +28,7 @@ export * from './requestTimelineEntryPreviousStatus';
 export * from './staffAccount';
 export * from './staffRoleInput';
 export * from './staffRoleInputRole';
+export * from './staffRoleUpdate';
 export * from './studentCategory';
 export * from './transcriptRequest';
 export * from './transcriptRequestCurrency';
