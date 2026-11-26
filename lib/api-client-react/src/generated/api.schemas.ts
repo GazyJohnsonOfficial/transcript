@@ -20,6 +20,7 @@ export const TranscriptType = {
   academic: 'academic',
   english_proficiency: 'english_proficiency',
   foreign_transcript: 'foreign_transcript',
+  attestation: 'attestation',
 } as const;
 
 export type DeliveryMethod = typeof DeliveryMethod[keyof typeof DeliveryMethod];
@@ -51,6 +52,14 @@ export type AccountRole = typeof AccountRole[keyof typeof AccountRole];
 
 export const AccountRole = {
   applicant: 'applicant',
+  admin: 'admin',
+} as const;
+
+export type WorkflowActorRole = typeof WorkflowActorRole[keyof typeof WorkflowActorRole];
+
+
+export const WorkflowActorRole = {
+  applicant: 'applicant',
   host: 'host',
   admin: 'admin',
 } as const;
@@ -62,6 +71,15 @@ export const StudentCategory = {
   hnd: 'hnd',
   degree: 'degree',
   top_up: 'top_up',
+  regular: 'regular',
+  evening: 'evening',
+  weekend: 'weekend',
+} as const;
+
+export type EducationStatus = typeof EducationStatus[keyof typeof EducationStatus];
+
+
+export const EducationStatus = {
   regular: 'regular',
   evening: 'evening',
   weekend: 'weekend',
@@ -123,6 +141,10 @@ export interface RequestQuote {
   serviceFeeGhs: number;
   deliveryFeeGhs: number;
   totalGhs: number;
+  /** @minimum 1 */
+  expectedDaysMin: number;
+  /** @minimum 1 */
+  expectedDaysMax: number;
   currency: RequestQuoteCurrency;
 }
 
@@ -147,6 +169,7 @@ export interface TranscriptRequestInput {
      */
   studentIndex: string;
   studentCategory: StudentCategory;
+  educationStatus: EducationStatus;
   /**
      * @minLength 2
      * @maxLength 160
@@ -168,10 +191,11 @@ export interface TranscriptRequestInput {
      */
   phone: string;
   /**
-     * @minLength 10
+     * Provide at least 30 trimmed characters unless a supporting letter is uploaded.
      * @maxLength 2000
+     * @nullable
      */
-  reason: string;
+  reason: string | null;
   /** @minLength 1 */
   identityObjectPath: string;
   /** @nullable */
@@ -204,6 +228,16 @@ export type TranscriptRequest = TranscriptRequestInput & ({
   serviceFeeGhs: number;
   deliveryFeeGhs: number;
   totalGhs: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  expectedDaysMin: number | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  expectedDaysMax: number | null;
   currency: TranscriptRequestCurrency;
   /** @nullable */
   courierName: string | null;
@@ -241,7 +275,7 @@ export interface RequestTimelineEntry {
   /** @nullable */
   previousStatus: RequestTimelineEntryPreviousStatus;
   status: RequestStatus;
-  actorRole: AccountRole;
+  actorRole: WorkflowActorRole;
   /** @nullable */
   note: string | null;
   createdAt: string;
@@ -253,6 +287,36 @@ export interface DashboardSummary {
   activeRequests: number;
   completedRequests: number;
   awaitingPayment: number;
+  recentRequests: TranscriptRequest[];
+}
+
+export type AdminDashboardStatusCounts = {
+  awaiting_payment: number;
+  paid: number;
+  verifying: number;
+  processing: number;
+  collected: number;
+  dispatched: number;
+  completed: number;
+  issue: number;
+  cancelled: number;
+  refunded: number;
+};
+
+export type AdminDashboardOverdueRequestsItem = {
+  request: TranscriptRequest;
+  processingStartedAt: string;
+};
+
+export interface AdminDashboard {
+  totalRequests: number;
+  activeRequests: number;
+  completedRequests: number;
+  awaitingPayment: number;
+  issueRequests: number;
+  overdueCount: number;
+  statusCounts: AdminDashboardStatusCounts;
+  overdueRequests: AdminDashboardOverdueRequestsItem[];
   recentRequests: TranscriptRequest[];
 }
 
@@ -274,6 +338,49 @@ export interface RequestStatusUpdate {
 export interface CheckoutSession {
   checkoutUrl: string;
   reference: string;
+}
+
+export type PaymentVerificationPaymentStatus = typeof PaymentVerificationPaymentStatus[keyof typeof PaymentVerificationPaymentStatus];
+
+
+export const PaymentVerificationPaymentStatus = {
+  pending: 'pending',
+  succeeded: 'succeeded',
+  failed: 'failed',
+  refund_pending: 'refund_pending',
+  refunded: 'refunded',
+} as const;
+
+export interface PaymentVerification {
+  reference: string;
+  paymentStatus: PaymentVerificationPaymentStatus;
+  requestStatus: RequestStatus;
+  needsAttention: boolean;
+}
+
+export type RefundResultStatus = typeof RefundResultStatus[keyof typeof RefundResultStatus];
+
+
+export const RefundResultStatus = {
+  refund_pending: 'refund_pending',
+  refunded: 'refunded',
+} as const;
+
+export interface RefundResult {
+  status: RefundResultStatus;
+  requestStatus: RequestStatus;
+}
+
+export type AdminCancelResultStatus = typeof AdminCancelResultStatus[keyof typeof AdminCancelResultStatus];
+
+
+export const AdminCancelResultStatus = {
+  cancelled: 'cancelled',
+} as const;
+
+export interface AdminCancelResult {
+  status: AdminCancelResultStatus;
+  requestStatus: RequestStatus;
 }
 
 export interface PricingConfiguration {
@@ -330,9 +437,7 @@ export type StaffRoleInputRole = typeof StaffRoleInputRole[keyof typeof StaffRol
 
 
 export const StaffRoleInputRole = {
-  host: 'host',
   admin: 'admin',
-  applicant: 'applicant',
 } as const;
 
 export interface StaffRoleInput {
@@ -378,7 +483,7 @@ export interface UploadUrlInput {
   name: string;
   /**
      * @minimum 1
-     * @maximum 10485760
+     * @maximum 20971520
      */
   size: number;
   contentType: UploadUrlInputContentType;
@@ -402,11 +507,16 @@ deliveryMethod: DeliveryMethod;
 deliveryRegion?: string;
 };
 
-export type ListHostQueueParams = {
+export type VerifyPaymentParams = {
+reference: string;
+};
+
+export type ListStaffQueueParams = {
 status?: RequestStatus;
 /**
  * @maxLength 120
  */
 search?: string;
+deliveryMethod?: DeliveryMethod;
 };
 

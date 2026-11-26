@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
   ilike,
   inArray,
   isNull,
+  like,
   ne,
   notInArray,
   or,
@@ -21,6 +23,7 @@ import {
   CreateDeliveryRateResponse,
   CreateTranscriptRequestBody,
   CreateTranscriptRequestResponse,
+  GetAdminDashboardResponse,
   GetAdminPricingResponse,
   GetDashboardSummaryResponse,
   GetRequestQuoteQueryParams,
@@ -30,8 +33,8 @@ import {
   GetTranscriptRequestParams,
   GetTranscriptRequestResponse,
   ListDeliveryRatesResponse,
-  ListHostQueueQueryParams,
-  ListHostQueueResponse,
+  ListStaffQueueQueryParams,
+  ListStaffQueueResponse,
   ListMyRequestsResponse,
   ListStaffAccountsResponse,
   ListTranscriptServicesResponse,
@@ -47,43 +50,76 @@ import {
   UpdateStaffRoleBody,
   UpdateStaffRoleParams,
   UpdateStaffRoleResponse,
+  type TranscriptType,
 } from "@workspace/api-zod";
 import {
   deliveryRatesTable,
   db,
+  lockRowsForUpdate,
   requestStatusHistoryTable,
+  transcriptPaymentsTable,
   transcriptRequestsTable,
   transcriptServicesTable,
+  usingSqlite,
   uploadedDocumentsTable,
   userRolesTable,
   type TranscriptRequestRecord,
 } from "@workspace/db";
 import {
   findClerkUserByEmail,
+  getVerifiedClerkPrimaryEmail,
   requirePrincipal,
   sendApiError,
   type AccountRole,
 } from "../lib/authorization";
-import { ApiError, asyncRoute } from "../lib/routeHelpers";
+import { ApiError, asyncRoute, ghsToPesewas } from "../lib/routeHelpers";
+import { hasExceededWorkingDayTurnaround } from "../lib/workingDays";
+import { isExpiredPendingPayment } from "../lib/paymentPolicy";
+import { rateLimit } from "../lib/rateLimit";
 import { verifyUploadedDocument } from "./storage";
 
 const router: IRouter = Router();
-const STAFF_ROLES = ["host", "admin"] as const;
+const STAFF_ROLES = ["admin"] as const;
+const publicReadLimiter = rateLimit({ windowMs: 60_000, max: 120 });
 const SETUP_SERVICES = [
   {
     type: "academic" as const,
     name: "Academic transcript",
-    description: "Official academic record issued by Takoradi Technical University.",
+    description:
+      "Official academic record issued by Takoradi Technical University.",
+    unitPricePesewas: null,
+    expectedDaysMin: null,
+    expectedDaysMax: null,
+    active: false,
   },
   {
     type: "english_proficiency" as const,
-    name: "English proficiency letter",
-    description: "University-issued confirmation of English-language instruction.",
+    name: "Language proficiency letter",
+    description:
+      "University-issued confirmation of English-language instruction.",
+    unitPricePesewas: null,
+    expectedDaysMin: null,
+    expectedDaysMax: null,
+    active: false,
   },
   {
     type: "foreign_transcript" as const,
-    name: "Foreign transcript",
+    name: "Foreign academic transcript",
     description: "Transcript request for an institution outside Ghana.",
+    unitPricePesewas: null,
+    expectedDaysMin: null,
+    expectedDaysMax: null,
+    active: false,
+  },
+  {
+    type: "attestation" as const,
+    name: "Attestation",
+    description:
+      "Formal verification of a document, signature, or statement as genuine.",
+    unitPricePesewas: 20_000,
+    expectedDaysMin: 7,
+    expectedDaysMax: 14,
+    active: true,
   },
 ];
 
@@ -91,30 +127,76 @@ function pesewasToGhs(amount: number | null): number | null {
   return amount === null ? null : Number((amount / 100).toFixed(2));
 }
 
-function ghsToPesewas(amount: number): number {
-  if (!Number.isFinite(amount) || Math.round(amount * 100) !== amount * 100) {
-    throw new ApiError(400, "Prices must be a valid amount with no more than two decimal places.");
-  }
-  const value = Math.round(amount * 100);
-  if (!Number.isSafeInteger(value)) {
-    throw new ApiError(400, "Price is outside the supported range.");
-  }
-  return value;
-}
-
 async function ensureServiceCatalog() {
   await db
     .insert(transcriptServicesTable)
-    .values(
-      SETUP_SERVICES.map((service) => ({
-        ...service,
-        unitPricePesewas: null,
-        expectedDaysMin: null,
-        expectedDaysMax: null,
-        active: false,
-      })),
-    )
+    .values(SETUP_SERVICES)
     .onConflictDoNothing();
+
+  // Apply defaults once to the newly introduced service without resetting admin edits.
+  await db
+    .update(transcriptServicesTable)
+    .set({
+      unitPricePesewas: 20_000,
+      expectedDaysMin: 7,
+      expectedDaysMax: 14,
+      active: true,
+    })
+    .where(
+      and(
+        eq(transcriptServicesTable.type, "attestation"),
+        isNull(transcriptServicesTable.unitPricePesewas),
+        isNull(transcriptServicesTable.expectedDaysMin),
+        isNull(transcriptServicesTable.expectedDaysMax),
+      ),
+    );
+
+  await db
+    .update(transcriptServicesTable)
+    .set({ name: "Language proficiency letter" })
+    .where(
+      and(
+        eq(transcriptServicesTable.type, "english_proficiency"),
+        eq(transcriptServicesTable.name, "English proficiency letter"),
+      ),
+    );
+
+  await db
+    .update(transcriptServicesTable)
+    .set({ name: "Foreign academic transcript" })
+    .where(
+      and(
+        eq(transcriptServicesTable.type, "foreign_transcript"),
+        eq(transcriptServicesTable.name, "Foreign transcript"),
+      ),
+    );
+
+  await db
+    .update(transcriptServicesTable)
+    .set({
+      description:
+        "Formal verification of a document, signature, or statement as genuine.",
+    })
+    .where(
+      and(
+        eq(transcriptServicesTable.type, "attestation"),
+        eq(
+          transcriptServicesTable.description,
+          "Official verification that a document or statement is genuine.",
+        ),
+      ),
+    );
+}
+
+let catalogSeed: Promise<void> | null = null;
+function ensureServiceCatalogOnce(): Promise<void> {
+  if (!catalogSeed) {
+    catalogSeed = ensureServiceCatalog().catch((error) => {
+      catalogSeed = null;
+      throw error;
+    });
+  }
+  return catalogSeed;
 }
 
 function serviceToApi(row: typeof transcriptServicesTable.$inferSelect) {
@@ -156,8 +238,24 @@ async function setAccountRole(
   actorUserId: string,
   createIfMissing = false,
 ) {
+  if (role === "admin") {
+    const verifiedEmail = await getVerifiedClerkPrimaryEmail(clerkUserId);
+    if (
+      !verifiedEmail ||
+      (email && email.trim().toLowerCase() !== verifiedEmail)
+    ) {
+      throw new ApiError(
+        409,
+        "Administrator access requires this account's verified primary email address.",
+      );
+    }
+    email = verifiedEmail;
+  }
+
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(126903047, 1)`);
+    if (!usingSqlite) {
+      await tx.execute(sql`select pg_advisory_xact_lock(126903047, 1)`);
+    }
     if (createIfMissing) {
       await tx
         .insert(userRolesTable)
@@ -165,12 +263,13 @@ async function setAccountRole(
         .onConflictDoNothing();
     }
 
-    const [target] = await tx
-      .select()
-      .from(userRolesTable)
-      .where(eq(userRolesTable.clerkUserId, clerkUserId))
-      .for("update")
-      .limit(1);
+    const [target] = await lockRowsForUpdate(
+      tx
+        .select()
+        .from(userRolesTable)
+        .where(eq(userRolesTable.clerkUserId, clerkUserId))
+        .limit(1),
+    );
     if (!target) throw new ApiError(404, "Staff account not found.");
 
     if (target.clerkUserId === actorUserId && target.role !== role) {
@@ -178,29 +277,22 @@ async function setAccountRole(
     }
 
     if (target.role === "admin" && role !== "admin") {
-      const administrators = await tx
-        .select({ clerkUserId: userRolesTable.clerkUserId })
-        .from(userRolesTable)
-        .where(eq(userRolesTable.role, "admin"))
-        .for("update");
+      const administrators = await lockRowsForUpdate(
+        tx
+          .select({ clerkUserId: userRolesTable.clerkUserId })
+          .from(userRolesTable)
+          .where(eq(userRolesTable.role, "admin")),
+      );
       if (administrators.length <= 1) {
         throw new ApiError(409, "The last administrator cannot be removed.");
       }
     }
 
-    if (role === "host") {
-      const [currentHost] = await tx
-        .select({ clerkUserId: userRolesTable.clerkUserId })
-        .from(userRolesTable)
-        .where(eq(userRolesTable.role, "host"))
-        .for("update")
-        .limit(1);
-      if (currentHost && currentHost.clerkUserId !== clerkUserId) {
-        await tx
-          .update(userRolesTable)
-          .set({ role: "applicant", updatedAt: new Date() })
-          .where(eq(userRolesTable.clerkUserId, currentHost.clerkUserId));
-      }
+    if (role === "admin") {
+      await tx
+        .update(userRolesTable)
+        .set({ role: "applicant", updatedAt: new Date() })
+        .where(eq(userRolesTable.role, "admin"));
     }
 
     const [updated] = await tx
@@ -217,7 +309,9 @@ function requestToApi(
   row: TranscriptRequestRecord,
   documents: (typeof uploadedDocumentsTable.$inferSelect)[],
 ) {
-  const linkedDocuments = documents.filter((document) => document.requestId === row.id);
+  const linkedDocuments = documents.filter(
+    (document) => document.requestId === row.id,
+  );
   return {
     id: row.id,
     trackingCode: row.trackingCode,
@@ -229,6 +323,7 @@ function requestToApi(
     studentName: row.studentName,
     studentIndex: row.studentIndex,
     studentCategory: row.studentCategory,
+    educationStatus: row.educationStatus,
     programme: row.programme,
     department: row.department,
     applicantStatus: row.applicantStatus,
@@ -252,6 +347,8 @@ function requestToApi(
     serviceFeeGhs: pesewasToGhs(row.serviceFeePesewas)!,
     deliveryFeeGhs: pesewasToGhs(row.deliveryFeePesewas)!,
     totalGhs: pesewasToGhs(row.totalPesewas)!,
+    expectedDaysMin: row.expectedDaysMin,
+    expectedDaysMax: row.expectedDaysMax,
     currency: "GHS" as const,
     courierName: row.courierName,
     courierTrackingNumber: row.courierTrackingNumber,
@@ -302,12 +399,12 @@ async function getRequestDocuments(requestId: string) {
 }
 
 async function getConfiguredQuote(
-  transcriptType: "academic" | "english_proficiency" | "foreign_transcript",
+  transcriptType: TranscriptType,
   copyCount: number,
   deliveryMethod: "digital" | "courier",
   deliveryRegion?: string,
 ) {
-  await ensureServiceCatalog();
+  await ensureServiceCatalogOnce();
   const [service] = await db
     .select()
     .from(transcriptServicesTable)
@@ -318,7 +415,9 @@ async function getConfiguredQuote(
     !service ||
     !service.active ||
     service.unitPricePesewas === null ||
-    service.unitPricePesewas < 0
+    service.unitPricePesewas < 0 ||
+    service.expectedDaysMin === null ||
+    service.expectedDaysMax === null
   ) {
     throw new ApiError(
       409,
@@ -327,6 +426,8 @@ async function getConfiguredQuote(
   }
 
   let deliveryFeePesewas = 0;
+  let deliveryDaysMin = 0;
+  let deliveryDaysMax = 0;
   let normalizedRegion: string | null = null;
   if (deliveryMethod === "courier") {
     if (!deliveryRegion) {
@@ -342,19 +443,34 @@ async function getConfiguredQuote(
         ),
       )
       .limit(1);
-    if (!rate) {
-      throw new ApiError(400, "The selected courier region is not currently available.");
+    if (
+      !rate ||
+      rate.expectedDaysMin === null ||
+      rate.expectedDaysMax === null
+    ) {
+      throw new ApiError(
+        400,
+        "The selected courier region is not currently available.",
+      );
     }
     deliveryFeePesewas = rate.feePesewas;
+    deliveryDaysMin = rate.expectedDaysMin;
+    deliveryDaysMax = rate.expectedDaysMax;
     normalizedRegion = rate.regionKey;
   } else if (deliveryRegion) {
-    throw new ApiError(400, "A delivery region is only valid for courier delivery.");
+    throw new ApiError(
+      400,
+      "A delivery region is only valid for courier delivery.",
+    );
   }
 
   const serviceFeePesewas = service.unitPricePesewas * copyCount;
   const totalPesewas = serviceFeePesewas + deliveryFeePesewas;
   if (!Number.isSafeInteger(totalPesewas)) {
-    throw new ApiError(400, "The quoted amount is outside the supported range.");
+    throw new ApiError(
+      400,
+      "The quoted amount is outside the supported range.",
+    );
   }
 
   return {
@@ -365,12 +481,12 @@ async function getConfiguredQuote(
     serviceFeePesewas,
     deliveryFeePesewas,
     totalPesewas,
+    expectedDaysMin: service.expectedDaysMin + deliveryDaysMin,
+    expectedDaysMax: service.expectedDaysMax + deliveryDaysMax,
   };
 }
 
-function quoteToApi(
-  quote: Awaited<ReturnType<typeof getConfiguredQuote>>,
-) {
+function quoteToApi(quote: Awaited<ReturnType<typeof getConfiguredQuote>>) {
   return {
     transcriptType: quote.transcriptType,
     copyCount: quote.copyCount,
@@ -379,14 +495,17 @@ function quoteToApi(
     serviceFeeGhs: pesewasToGhs(quote.serviceFeePesewas)!,
     deliveryFeeGhs: pesewasToGhs(quote.deliveryFeePesewas)!,
     totalGhs: pesewasToGhs(quote.totalPesewas)!,
+    expectedDaysMin: quote.expectedDaysMin,
+    expectedDaysMax: quote.expectedDaysMax,
     currency: "GHS" as const,
   };
 }
 
 router.get(
   "/services",
+  publicReadLimiter,
   asyncRoute(async (_req, res) => {
-    await ensureServiceCatalog();
+    await ensureServiceCatalogOnce();
     const rows = await db
       .select()
       .from(transcriptServicesTable)
@@ -397,6 +516,7 @@ router.get(
 
 router.get(
   "/delivery-rates",
+  publicReadLimiter,
   asyncRoute(async (_req, res) => {
     const rows = await db
       .select()
@@ -409,10 +529,15 @@ router.get(
 
 router.get(
   "/quote",
+  publicReadLimiter,
   asyncRoute(async (req, res) => {
     const parsed = GetRequestQuoteQueryParams.safeParse(req.query);
     if (!parsed.success) {
-      sendApiError(res, 400, parsed.error.issues[0]?.message ?? "Invalid quote details.");
+      sendApiError(
+        res,
+        400,
+        parsed.error.issues[0]?.message ?? "Invalid quote details.",
+      );
       return;
     }
     const quote = await getConfiguredQuote(
@@ -422,6 +547,137 @@ router.get(
       parsed.data.deliveryRegion,
     );
     res.json(GetRequestQuoteResponse.parse(quoteToApi(quote)));
+  }),
+);
+
+router.get(
+  "/admin/dashboard",
+  asyncRoute(async (req, res) => {
+    const principal = await requirePrincipal(req, res, ["admin"]);
+    if (!principal) return;
+
+    const [statusRows, [totalResult], recentRows] = await Promise.all([
+      db
+        .select({
+          status: transcriptRequestsTable.status,
+          value: count(),
+        })
+        .from(transcriptRequestsTable)
+        .groupBy(transcriptRequestsTable.status),
+      db.select({ value: count() }).from(transcriptRequestsTable),
+      db
+        .select()
+        .from(transcriptRequestsTable)
+        .orderBy(desc(transcriptRequestsTable.createdAt))
+        .limit(6),
+    ]);
+
+    const statusCounts = {
+      awaiting_payment: 0,
+      paid: 0,
+      verifying: 0,
+      processing: 0,
+      collected: 0,
+      dispatched: 0,
+      completed: 0,
+      issue: 0,
+      cancelled: 0,
+      refunded: 0,
+    };
+    for (const row of statusRows) {
+      statusCounts[row.status] = row.value;
+    }
+
+    const processingRows = await db
+      .select()
+      .from(transcriptRequestsTable)
+      .where(
+        inArray(transcriptRequestsTable.status, [
+          "processing",
+          "collected",
+          "dispatched",
+          "issue",
+        ]),
+      );
+    const processingHistoryRows =
+      processingRows.length === 0
+        ? []
+        : await db
+            .select({
+              requestId: requestStatusHistoryTable.requestId,
+              createdAt: requestStatusHistoryTable.createdAt,
+            })
+            .from(requestStatusHistoryTable)
+            .where(
+              and(
+                inArray(
+                  requestStatusHistoryTable.requestId,
+                  processingRows.map((row) => row.id),
+                ),
+                eq(requestStatusHistoryTable.status, "processing"),
+              ),
+            )
+            .orderBy(asc(requestStatusHistoryTable.createdAt));
+
+    const processingStartedAtByRequest = new Map<string, Date>();
+    for (const history of processingHistoryRows) {
+      if (!processingStartedAtByRequest.has(history.requestId)) {
+        processingStartedAtByRequest.set(history.requestId, history.createdAt);
+      }
+    }
+    const overdueRows = processingRows
+      .flatMap((request) => {
+        const processingStartedAt = processingStartedAtByRequest.get(
+          request.id,
+        );
+        if (
+          !processingStartedAt ||
+          request.expectedDaysMax === null ||
+          !hasExceededWorkingDayTurnaround(
+            processingStartedAt,
+            request.expectedDaysMax,
+          )
+        ) {
+          return [];
+        }
+        return [{ request, processingStartedAt }];
+      })
+      .sort(
+        (left, right) =>
+          left.processingStartedAt.getTime() -
+          right.processingStartedAt.getTime(),
+      );
+    const overdueRequests = overdueRows.slice(0, 6);
+    const overdueRequestApiRows = await requestsToApi(
+      overdueRequests.map(({ request }) => request),
+    );
+    const overdueRequestById = new Map(
+      overdueRequestApiRows.map((request) => [request.id, request]),
+    );
+    const activeRequests =
+      (totalResult?.value ?? 0) -
+      statusCounts.completed -
+      statusCounts.cancelled -
+      statusCounts.refunded;
+
+    res.json(
+      GetAdminDashboardResponse.parse({
+        totalRequests: totalResult?.value ?? 0,
+        activeRequests,
+        completedRequests: statusCounts.completed,
+        awaitingPayment: statusCounts.awaiting_payment,
+        issueRequests: statusCounts.issue,
+        overdueCount: overdueRows.length,
+        statusCounts,
+        overdueRequests: overdueRequests.map(
+          ({ request, processingStartedAt }) => ({
+            request: overdueRequestById.get(request.id),
+            processingStartedAt,
+          }),
+        ),
+        recentRequests: await requestsToApi(recentRows),
+      }),
+    );
   }),
 );
 
@@ -461,10 +717,7 @@ router.get(
       .select({ value: count() })
       .from(transcriptRequestsTable)
       .where(
-        and(
-          ...filters,
-          eq(transcriptRequestsTable.status, "awaiting_payment"),
-        ),
+        and(...filters, eq(transcriptRequestsTable.status, "awaiting_payment")),
       );
     const recentRows = await db
       .select()
@@ -492,7 +745,11 @@ router.get(
     const principal = await requirePrincipal(req, res);
     if (!principal) return;
     if (principal.role !== "applicant") {
-      sendApiError(res, 403, "Applicant access is required to view personal requests.");
+      sendApiError(
+        res,
+        403,
+        "Applicant access is required to view personal requests.",
+      );
       return;
     }
 
@@ -513,30 +770,55 @@ router.post(
 
     const parsed = CreateTranscriptRequestBody.safeParse(req.body);
     if (!parsed.success) {
-      sendApiError(res, 400, parsed.error.issues[0]?.message ?? "Request details are invalid.");
+      sendApiError(
+        res,
+        400,
+        parsed.error.issues[0]?.message ?? "Request details are invalid.",
+      );
       return;
     }
     const input = parsed.data;
+    const reason = input.reason?.trim() || null;
+    if ((!reason || reason.length < 30) && !input.supportingObjectPath) {
+      sendApiError(
+        res,
+        400,
+        "Provide a reason of at least 30 characters or upload a supporting letter.",
+      );
+      return;
+    }
     if (
       input.applicantStatus === "graduate" &&
       input.completionYear !== null &&
       input.completionYear < input.admissionYear
     ) {
-      sendApiError(res, 400, "Completion year cannot be before admission year.");
+      sendApiError(
+        res,
+        400,
+        "Completion year cannot be before admission year.",
+      );
       return;
     }
     if (
       input.transcriptType === "foreign_transcript" &&
       (!input.foreignInstitution?.trim() || !input.foreignCountry?.trim())
     ) {
-      sendApiError(res, 400, "Receiving institution and destination country are required.");
+      sendApiError(
+        res,
+        400,
+        "Receiving institution and destination country are required.",
+      );
       return;
     }
     if (
       input.transcriptType !== "foreign_transcript" &&
       (input.foreignInstitution || input.foreignCountry)
     ) {
-      sendApiError(res, 400, "Foreign destination details only apply to foreign transcripts.");
+      sendApiError(
+        res,
+        400,
+        "Foreign destination details only apply to foreign transcripts.",
+      );
       return;
     }
     if (
@@ -547,7 +829,11 @@ router.post(
         !input.deliveryCity?.trim() ||
         !input.deliveryAddress?.trim())
     ) {
-      sendApiError(res, 400, "Complete the courier recipient and delivery address details.");
+      sendApiError(
+        res,
+        400,
+        "Complete the courier recipient and delivery address details.",
+      );
       return;
     }
 
@@ -585,7 +871,11 @@ router.post(
         )
       : undefined;
     if (!identity || (input.supportingObjectPath && !supporting)) {
-      sendApiError(res, 400, "Upload your own identity and supporting files before submitting.");
+      sendApiError(
+        res,
+        400,
+        "Upload your own identity and supporting files before submitting.",
+      );
       return;
     }
 
@@ -598,7 +888,9 @@ router.post(
     } catch (error) {
       throw new ApiError(
         400,
-        error instanceof Error ? error.message : "One of the uploaded documents is invalid.",
+        error instanceof Error
+          ? error.message
+          : "One of the uploaded documents is invalid.",
       );
     }
 
@@ -618,13 +910,14 @@ router.post(
           studentName: input.studentName.trim(),
           studentIndex: input.studentIndex.trim(),
           studentCategory: input.studentCategory,
+          educationStatus: input.educationStatus,
           programme: input.programme.trim(),
           department: input.department?.trim() || null,
           applicantStatus: input.applicantStatus,
           admissionYear: input.admissionYear,
           completionYear: input.completionYear,
           phone: input.phone.trim(),
-          reason: input.reason.trim(),
+          reason,
           foreignInstitution: input.foreignInstitution?.trim() || null,
           foreignCountry: input.foreignCountry?.trim() || null,
           recipientName: input.recipientName?.trim() || null,
@@ -634,6 +927,8 @@ router.post(
           serviceFeePesewas: quote.serviceFeePesewas,
           deliveryFeePesewas: quote.deliveryFeePesewas,
           totalPesewas: quote.totalPesewas,
+          expectedDaysMin: quote.expectedDaysMin,
+          expectedDaysMax: quote.expectedDaysMax,
         })
         .returning();
       if (!row) throw new ApiError(500, "The request could not be saved.");
@@ -762,10 +1057,59 @@ router.post(
       return;
     }
     if (current.status !== "awaiting_payment") {
-      sendApiError(res, 400, "Only an unpaid request can be cancelled by its applicant.");
+      sendApiError(
+        res,
+        400,
+        "Only an unpaid request can be cancelled by its applicant.",
+      );
       return;
     }
     const result = await db.transaction(async (tx) => {
+      const [lockedRequest] = await lockRowsForUpdate(
+        tx
+          .select()
+          .from(transcriptRequestsTable)
+          .where(
+            and(
+              eq(transcriptRequestsTable.id, current.id),
+              eq(
+                transcriptRequestsTable.applicantClerkUserId,
+                principal.userId,
+              ),
+            ),
+          )
+          .limit(1),
+      );
+      if (!lockedRequest || lockedRequest.status !== "awaiting_payment") {
+        throw new ApiError(
+          409,
+          "The request status changed. Refresh and try again.",
+        );
+      }
+      const [pendingPayment] = await lockRowsForUpdate(
+        tx
+          .select()
+          .from(transcriptPaymentsTable)
+          .where(
+            and(
+              eq(transcriptPaymentsTable.requestId, current.id),
+              eq(transcriptPaymentsTable.status, "pending"),
+            ),
+          )
+          .limit(1),
+      );
+      if (pendingPayment) {
+        if (!isExpiredPendingPayment(pendingPayment.createdAt)) {
+          throw new ApiError(
+            409,
+            "Checkout has started. Wait for payment confirmation before cancelling.",
+          );
+        }
+        await tx
+          .update(transcriptPaymentsTable)
+          .set({ status: "failed" })
+          .where(eq(transcriptPaymentsTable.id, pendingPayment.id));
+      }
       const [updated] = await tx
         .update(transcriptRequestsTable)
         .set({ status: "cancelled", issueReason: null })
@@ -776,10 +1120,14 @@ router.post(
           ),
         )
         .returning();
-      if (!updated) throw new ApiError(409, "The request status changed. Refresh and try again.");
+      if (!updated)
+        throw new ApiError(
+          409,
+          "The request status changed. Refresh and try again.",
+        );
       await tx.insert(requestStatusHistoryTable).values({
         requestId: current.id,
-        previousStatus: current.status,
+        previousStatus: lockedRequest.status,
         status: "cancelled",
         actorClerkUserId: principal.userId,
         actorRole: principal.role,
@@ -795,45 +1143,18 @@ router.post(
   }),
 );
 
-router.post(
-  "/orders/:orderId/checkout",
-  asyncRoute(async (req, res) => {
-    const principal = await requirePrincipal(req, res, ["applicant"]);
-    if (!principal) return;
-    const parsed = GetTranscriptRequestParams.safeParse(req.params);
-    if (!parsed.success) {
-      sendApiError(res, 404, "Request not found.");
-      return;
-    }
-    const row = await getVisibleRequest(
-      parsed.data.orderId,
-      principal.userId,
-      principal.role,
-    );
-    if (!row) {
-      sendApiError(res, 404, "Request not found.");
-      return;
-    }
-    if (row.status !== "awaiting_payment") {
-      sendApiError(res, 409, "Only an unpaid request can be checked out.");
-      return;
-    }
-    sendApiError(
-      res,
-      503,
-      "Online payment is unavailable until a payment provider is connected.",
-    );
-  }),
-);
-
 router.get(
-  "/host/queue",
+  ["/staff/queue", "/host/queue"],
   asyncRoute(async (req, res) => {
     const principal = await requirePrincipal(req, res, STAFF_ROLES);
     if (!principal) return;
-    const parsed = ListHostQueueQueryParams.safeParse(req.query);
+    const parsed = ListStaffQueueQueryParams.safeParse(req.query);
     if (!parsed.success) {
-      sendApiError(res, 400, parsed.error.issues[0]?.message ?? "Invalid queue filters.");
+      sendApiError(
+        res,
+        400,
+        parsed.error.issues[0]?.message ?? "Invalid queue filters.",
+      );
       return;
     }
     const conditions = [
@@ -849,11 +1170,22 @@ router.get(
     if (parsed.data.search) {
       const search = `%${parsed.data.search.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
       const match = or(
-        ilike(transcriptRequestsTable.studentName, search),
-        ilike(transcriptRequestsTable.studentIndex, search),
-        ilike(transcriptRequestsTable.trackingCode, search),
+        usingSqlite
+          ? like(transcriptRequestsTable.studentName, search)
+          : ilike(transcriptRequestsTable.studentName, search),
+        usingSqlite
+          ? like(transcriptRequestsTable.studentIndex, search)
+          : ilike(transcriptRequestsTable.studentIndex, search),
+        usingSqlite
+          ? like(transcriptRequestsTable.trackingCode, search)
+          : ilike(transcriptRequestsTable.trackingCode, search),
       );
       if (match) conditions.push(match);
+    }
+    if (parsed.data.deliveryMethod) {
+      conditions.push(
+        eq(transcriptRequestsTable.deliveryMethod, parsed.data.deliveryMethod),
+      );
     }
     const rows = await db
       .select()
@@ -861,12 +1193,12 @@ router.get(
       .where(and(...conditions))
       .orderBy(desc(transcriptRequestsTable.createdAt))
       .limit(200);
-    res.json(ListHostQueueResponse.parse(await requestsToApi(rows)));
+    res.json(ListStaffQueueResponse.parse(await requestsToApi(rows)));
   }),
 );
 
 router.post(
-  "/host/orders/:orderId/status",
+  ["/staff/orders/:orderId/status", "/host/orders/:orderId/status"],
   asyncRoute(async (req, res) => {
     const principal = await requirePrincipal(req, res, STAFF_ROLES);
     if (!principal) return;
@@ -877,7 +1209,11 @@ router.post(
     }
     const body = UpdateRequestStatusBody.safeParse(req.body);
     if (!body.success) {
-      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid status update.");
+      sendApiError(
+        res,
+        400,
+        body.error.issues[0]?.message ?? "Invalid status update.",
+      );
       return;
     }
 
@@ -893,30 +1229,52 @@ router.post(
     const target = body.data.status;
     const note = body.data.note?.trim() || null;
 
-    if (target === "paid" || target === "refunded" || target === "awaiting_payment") {
-      sendApiError(res, 400, "Payment statuses can only be changed by verified payment events.");
+    if (
+      target === "paid" ||
+      target === "refunded" ||
+      target === "awaiting_payment"
+    ) {
+      sendApiError(
+        res,
+        400,
+        "Payment statuses can only be changed by verified payment events.",
+      );
       return;
     }
     if (target === "issue" && !note) {
       sendApiError(res, 400, "Add a note explaining what needs attention.");
       return;
     }
-    if (target === "cancelled" && !(principal.role === "admin" && current.status === "issue")) {
-      sendApiError(res, 403, "Only an administrator can cancel a request that has an unresolved issue.");
+    if (
+      target === "cancelled" &&
+      !(principal.role === "admin" && current.status === "issue")
+    ) {
+      sendApiError(
+        res,
+        403,
+        "Only an administrator can cancel a request that has an unresolved issue.",
+      );
       return;
     }
 
     let allowed =
       (current.status === "paid" && target === "verifying") ||
-      (current.status === "verifying" && ["processing", "issue"].includes(target)) ||
-      (current.status === "processing" && ["collected", "issue"].includes(target)) ||
+      (current.status === "verifying" &&
+        ["processing", "issue"].includes(target)) ||
+      (current.status === "processing" &&
+        ["collected", "issue"].includes(target)) ||
       (current.status === "collected" &&
         (target === "issue" ||
           (target === "dispatched" && current.deliveryMethod === "courier") ||
           (target === "completed" && current.deliveryMethod === "digital"))) ||
-      (current.status === "dispatched" && ["completed", "issue"].includes(target));
+      (current.status === "dispatched" &&
+        ["completed", "issue"].includes(target));
 
-    if (current.status === "issue" && target === "cancelled" && principal.role === "admin") {
+    if (
+      current.status === "issue" &&
+      target === "cancelled" &&
+      principal.role === "admin"
+    ) {
       allowed = true;
     }
     if (current.status === "issue" && target !== "cancelled") {
@@ -936,27 +1294,40 @@ router.post(
       allowed = previous?.status === target;
     }
     if (!allowed) {
-      sendApiError(res, 400, `The request cannot move from ${current.status} to ${target}.`);
+      sendApiError(
+        res,
+        400,
+        `The request cannot move from ${current.status} to ${target}.`,
+      );
       return;
     }
 
     let transcriptDocument:
-      | (typeof uploadedDocumentsTable.$inferSelect)
-      | undefined;
+      typeof uploadedDocumentsTable.$inferSelect | undefined;
     if (body.data.transcriptObjectPath) {
       const [document] = await db
         .select()
         .from(uploadedDocumentsTable)
         .where(
           and(
-            eq(uploadedDocumentsTable.objectPath, body.data.transcriptObjectPath),
+            eq(
+              uploadedDocumentsTable.objectPath,
+              body.data.transcriptObjectPath,
+            ),
             eq(uploadedDocumentsTable.ownerClerkUserId, principal.userId),
             eq(uploadedDocumentsTable.documentType, "transcript_scan"),
           ),
         )
         .limit(1);
-      if (!document || (document.requestId && document.requestId !== current.id)) {
-        sendApiError(res, 400, "Upload a transcript file belonging to this staff account.");
+      if (
+        !document ||
+        (document.requestId && document.requestId !== current.id)
+      ) {
+        sendApiError(
+          res,
+          400,
+          "Upload a transcript file belonging to this staff account.",
+        );
         return;
       }
       try {
@@ -964,7 +1335,9 @@ router.post(
       } catch (error) {
         throw new ApiError(
           400,
-          error instanceof Error ? error.message : "The transcript file is invalid.",
+          error instanceof Error
+            ? error.message
+            : "The transcript file is invalid.",
         );
       }
       transcriptDocument = document;
@@ -978,7 +1351,11 @@ router.post(
       current.deliveryMethod === "courier" &&
       (!courierName || !courierTrackingNumber)
     ) {
-      sendApiError(res, 400, "Courier name and tracking number are required before dispatch.");
+      sendApiError(
+        res,
+        400,
+        "Courier name and tracking number are required before dispatch.",
+      );
       return;
     }
     const transcriptObjectPath =
@@ -988,7 +1365,11 @@ router.post(
       current.deliveryMethod === "digital" &&
       !transcriptObjectPath
     ) {
-      sendApiError(res, 400, "Upload the completed transcript before marking digital delivery complete.");
+      sendApiError(
+        res,
+        400,
+        "Upload the completed transcript before marking digital delivery complete.",
+      );
       return;
     }
 
@@ -1009,7 +1390,11 @@ router.post(
           ),
         )
         .returning();
-      if (!row) throw new ApiError(409, "The request status changed. Refresh and try again.");
+      if (!row)
+        throw new ApiError(
+          409,
+          "The request status changed. Refresh and try again.",
+        );
 
       if (transcriptDocument) {
         await tx
@@ -1040,10 +1425,16 @@ router.get(
   asyncRoute(async (req, res) => {
     const principal = await requirePrincipal(req, res, ["admin"]);
     if (!principal) return;
-    await ensureServiceCatalog();
+    await ensureServiceCatalogOnce();
     const [services, rates] = await Promise.all([
-      db.select().from(transcriptServicesTable).orderBy(transcriptServicesTable.type),
-      db.select().from(deliveryRatesTable).orderBy(deliveryRatesTable.regionName),
+      db
+        .select()
+        .from(transcriptServicesTable)
+        .orderBy(transcriptServicesTable.type),
+      db
+        .select()
+        .from(deliveryRatesTable)
+        .orderBy(deliveryRatesTable.regionName),
     ]);
     res.json(
       GetAdminPricingResponse.parse({
@@ -1066,14 +1457,22 @@ router.patch(
     }
     const body = UpdateServicePricingBody.safeParse(req.body);
     if (!body.success) {
-      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid price settings.");
+      sendApiError(
+        res,
+        400,
+        body.error.issues[0]?.message ?? "Invalid price settings.",
+      );
       return;
     }
     if (body.data.expectedDaysMin > body.data.expectedDaysMax) {
-      sendApiError(res, 400, "Minimum turnaround cannot be longer than maximum turnaround.");
+      sendApiError(
+        res,
+        400,
+        "Minimum turnaround cannot be longer than maximum turnaround.",
+      );
       return;
     }
-    const service = await ensureServiceCatalog().then(() =>
+    const service = await ensureServiceCatalogOnce().then(() =>
       db
         .update(transcriptServicesTable)
         .set({
@@ -1082,9 +1481,7 @@ router.patch(
           expectedDaysMax: body.data.expectedDaysMax,
           active: body.data.active,
         })
-        .where(
-          eq(transcriptServicesTable.type, params.data.transcriptType),
-        )
+        .where(eq(transcriptServicesTable.type, params.data.transcriptType))
         .returning(),
     );
     if (!service[0]) {
@@ -1102,16 +1499,28 @@ router.post(
     if (!principal) return;
     const body = CreateDeliveryRateBody.safeParse(req.body);
     if (!body.success) {
-      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid delivery region.");
+      sendApiError(
+        res,
+        400,
+        body.error.issues[0]?.message ?? "Invalid delivery region.",
+      );
       return;
     }
     if (body.data.expectedDaysMin > body.data.expectedDaysMax) {
-      sendApiError(res, 400, "Minimum turnaround cannot be longer than maximum turnaround.");
+      sendApiError(
+        res,
+        400,
+        "Minimum turnaround cannot be longer than maximum turnaround.",
+      );
       return;
     }
     const regionKey = body.data.regionKey.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_-]{1,79}$/.test(regionKey)) {
-      sendApiError(res, 400, "Use a region key with letters, numbers, hyphens or underscores.");
+      sendApiError(
+        res,
+        400,
+        "Use a region key with letters, numbers, hyphens or underscores.",
+      );
       return;
     }
     try {
@@ -1129,7 +1538,11 @@ router.post(
       res.status(201).json(CreateDeliveryRateResponse.parse(rateToApi(rate!)));
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
-        sendApiError(res, 409, "A courier region with this key already exists.");
+        sendApiError(
+          res,
+          409,
+          "A courier region with this key already exists.",
+        );
         return;
       }
       throw error;
@@ -1149,11 +1562,19 @@ router.patch(
     }
     const body = UpdateDeliveryRateBody.safeParse(req.body);
     if (!body.success) {
-      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid delivery fee settings.");
+      sendApiError(
+        res,
+        400,
+        body.error.issues[0]?.message ?? "Invalid delivery fee settings.",
+      );
       return;
     }
     if (body.data.expectedDaysMin > body.data.expectedDaysMax) {
-      sendApiError(res, 400, "Minimum turnaround cannot be longer than maximum turnaround.");
+      sendApiError(
+        res,
+        400,
+        "Minimum turnaround cannot be longer than maximum turnaround.",
+      );
       return;
     }
     const [rate] = await db
@@ -1185,9 +1606,7 @@ router.get(
       .from(userRolesTable)
       .where(inArray(userRolesTable.role, STAFF_ROLES))
       .orderBy(userRolesTable.role, userRolesTable.email);
-    res.json(
-      ListStaffAccountsResponse.parse(accounts.map(staffAccountToApi)),
-    );
+    res.json(ListStaffAccountsResponse.parse(accounts.map(staffAccountToApi)));
   }),
 );
 
@@ -1198,7 +1617,11 @@ router.post(
     if (!principal) return;
     const body = AssignStaffRoleBody.safeParse(req.body);
     if (!body.success) {
-      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid account details.");
+      sendApiError(
+        res,
+        400,
+        body.error.issues[0]?.message ?? "Invalid account details.",
+      );
       return;
     }
     const user = await findClerkUserByEmail(body.data.email);
@@ -1227,7 +1650,11 @@ router.post(
       );
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
-        sendApiError(res, 409, "Only one account can hold the authorized host role.");
+        sendApiError(
+          res,
+          409,
+          "Only one unified administrator can be assigned.",
+        );
         return;
       }
       throw error;
@@ -1247,7 +1674,11 @@ router.patch(
     }
     const body = UpdateStaffRoleBody.safeParse(req.body);
     if (!body.success) {
-      sendApiError(res, 400, body.error.issues[0]?.message ?? "Invalid access role.");
+      sendApiError(
+        res,
+        400,
+        body.error.issues[0]?.message ?? "Invalid access role.",
+      );
       return;
     }
     try {
@@ -1260,7 +1691,11 @@ router.patch(
       res.json(UpdateStaffRoleResponse.parse(staffAccountToApi(account)));
     } catch (error) {
       if ((error as { code?: string }).code === "23505") {
-        sendApiError(res, 409, "Only one account can hold the authorized host role.");
+        sendApiError(
+          res,
+          409,
+          "Only one unified administrator can be assigned.",
+        );
         return;
       }
       throw error;

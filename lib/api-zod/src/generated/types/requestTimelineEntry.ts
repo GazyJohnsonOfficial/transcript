@@ -5,16 +5,16 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import type { AccountRole } from './accountRole';
 import type { RequestStatus } from './requestStatus';
 import type { RequestTimelineEntryPreviousStatus } from './requestTimelineEntryPreviousStatus';
+import type { WorkflowActorRole } from './workflowActorRole';
 
 export interface RequestTimelineEntry {
   id: string;
   /** @nullable */
   previousStatus: RequestTimelineEntryPreviousStatus;
   status: RequestStatus;
-  actorRole: AccountRole;
+  actorRole: WorkflowActorRole;
   /** @nullable */
   note: string | null;
   createdAt: Date;

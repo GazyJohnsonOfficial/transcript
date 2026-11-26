@@ -11,6 +11,5 @@ export type AccountRole = typeof AccountRole[keyof typeof AccountRole];
 
 export const AccountRole = {
   applicant: 'applicant',
-  host: 'host',
   admin: 'admin',
 } as const;

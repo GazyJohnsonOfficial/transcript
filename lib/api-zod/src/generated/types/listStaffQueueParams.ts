@@ -5,12 +5,14 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { DeliveryMethod } from './deliveryMethod';
 import type { RequestStatus } from './requestStatus';
 
-export type ListHostQueueParams = {
+export type ListStaffQueueParams = {
 status?: RequestStatus;
 /**
  * @maxLength 120
  */
 search?: string;
+deliveryMethod?: DeliveryMethod;
 };

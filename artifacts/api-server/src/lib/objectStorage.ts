@@ -1,4 +1,7 @@
 import { randomUUID } from 'crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { Readable } from 'stream';
 import { File, Storage } from '@google-cloud/storage';
 
@@ -11,6 +14,14 @@ import {
 } from './objectAcl';
 
 const REPLIT_SIDECAR_ENDPOINT = 'http://127.0.0.1:1106';
+const LOCAL_UPLOAD_PATH = '/api/storage/local-upload/';
+const MAX_LOCAL_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+export interface StoredObjectFile {
+  getMetadata(): Promise<[{ size: number; contentType: string }]>;
+  download(): Promise<[Buffer]>;
+  createReadStream(): Readable;
+}
 
 export const objectStorageClient = new Storage({
   credentials: {
@@ -40,6 +51,56 @@ export class ObjectNotFoundError extends Error {
 
 export class ObjectStorageService {
   constructor() {}
+
+  isLocalStorageEnabled(): boolean {
+    return Boolean(process.env.LOCAL_OBJECT_STORAGE_DIR);
+  }
+
+  private getLocalObjectPath(objectPath: string): string {
+    if (!objectPath.startsWith('/objects/')) {
+      throw new ObjectNotFoundError();
+    }
+
+    const objectName = objectPath.slice('/objects/'.length);
+    const segments = objectName.split('/');
+    if (
+      !objectName ||
+      segments.some(
+        (segment) => !segment || segment === '.' || segment === '..',
+      )
+    ) {
+      throw new ObjectNotFoundError();
+    }
+
+    const root = path.resolve(
+      process.cwd(),
+      process.env.LOCAL_OBJECT_STORAGE_DIR!,
+    );
+    const resolved = path.resolve(root, ...segments);
+    const relative = path.relative(root, resolved);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new ObjectNotFoundError();
+    }
+    return resolved;
+  }
+
+  async writeLocalUpload(
+    objectPath: string,
+    contents: Buffer,
+    contentType: string,
+  ): Promise<void> {
+    if (!this.isLocalStorageEnabled()) {
+      throw new Error('Local object storage is not enabled.');
+    }
+    if (contents.length > MAX_LOCAL_UPLOAD_BYTES) {
+      throw new Error('Uploaded file exceeds the 20 MB storage limit.');
+    }
+
+    const destination = this.getLocalObjectPath(objectPath);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await writeFile(destination, contents, { flag: 'wx' });
+    await writeFile(`${destination}.content-type`, contentType, { flag: 'wx' });
+  }
 
   getPublicObjectSearchPaths(): Array<string> {
     const pathsStr = process.env.PUBLIC_OBJECT_SEARCH_PATHS || '';
@@ -112,6 +173,19 @@ export class ObjectStorageService {
   }
 
   async getObjectEntityUploadURL(): Promise<string> {
+    if (this.isLocalStorageEnabled()) {
+      const appOrigin = process.env.LOCAL_APP_ORIGIN;
+      if (!appOrigin) {
+        throw new Error(
+          'LOCAL_APP_ORIGIN must be set when local object storage is enabled.',
+        );
+      }
+      return new URL(
+        `${LOCAL_UPLOAD_PATH}${randomUUID()}`,
+        appOrigin,
+      ).toString();
+    }
+
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {
       throw new Error(
@@ -133,7 +207,59 @@ export class ObjectStorageService {
     });
   }
 
-  async getObjectEntityFile(objectPath: string): Promise<File> {
+  async deleteObjectEntity(objectPath: string): Promise<void> {
+    if (this.isLocalStorageEnabled()) {
+      const localPath = this.getLocalObjectPath(objectPath);
+      await Promise.allSettled([
+        unlink(localPath),
+        unlink(`${localPath}.content-type`),
+      ]);
+      return;
+    }
+    const objectFile = await this.getCloudObjectEntityFile(objectPath);
+    await objectFile.delete({ ignoreNotFound: true });
+  }
+
+  async getObjectEntityFile(objectPath: string): Promise<StoredObjectFile> {
+    if (this.isLocalStorageEnabled()) {
+      const localPath = this.getLocalObjectPath(objectPath);
+      let metadata;
+      try {
+        metadata = await stat(localPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw new ObjectNotFoundError();
+        }
+        throw error;
+      }
+      const contentType = await readFile(`${localPath}.content-type`, 'utf8');
+      return {
+        getMetadata: async () => [{ size: metadata.size, contentType }],
+        download: async () => [await readFile(localPath)],
+        createReadStream: () => createReadStream(localPath),
+      };
+    }
+
+    const objectFile = await this.getCloudObjectEntityFile(objectPath);
+    return {
+      getMetadata: async () => {
+        const [metadata] = await objectFile.getMetadata();
+        return [
+          {
+            size: Number(metadata.size ?? 0),
+            contentType: metadata.contentType ?? 'application/octet-stream',
+          },
+        ];
+      },
+      download: async () => {
+        const [contents] = await objectFile.download();
+        return [contents];
+      },
+      createReadStream: () => objectFile.createReadStream(),
+    };
+  }
+
+  private async getCloudObjectEntityFile(objectPath: string): Promise<File> {
     if (!objectPath.startsWith('/objects/')) {
       throw new ObjectNotFoundError();
     }
@@ -160,6 +286,21 @@ export class ObjectStorageService {
   }
 
   normalizeObjectEntityPath(rawPath: string): string {
+    if (this.isLocalStorageEnabled()) {
+      const uploadPath = rawPath.startsWith(LOCAL_UPLOAD_PATH)
+        ? rawPath
+        : rawPath.startsWith('http://') || rawPath.startsWith('https://')
+          ? new URL(rawPath).pathname
+          : rawPath;
+      if (uploadPath.startsWith(LOCAL_UPLOAD_PATH)) {
+        const id = uploadPath.slice(LOCAL_UPLOAD_PATH.length);
+        if (!/^[\da-f-]{36}$/i.test(id)) {
+          throw new Error('Invalid local upload URL.');
+        }
+        return `/objects/uploads/${id}`;
+      }
+    }
+
     if (!rawPath.startsWith('https://storage.googleapis.com/')) {
       return rawPath;
     }
@@ -189,7 +330,11 @@ export class ObjectStorageService {
       return normalizedPath;
     }
 
-    const objectFile = await this.getObjectEntityFile(normalizedPath);
+    if (this.isLocalStorageEnabled()) {
+      return normalizedPath;
+    }
+
+    const objectFile = await this.getCloudObjectEntityFile(normalizedPath);
     await setObjectAclPolicy(objectFile, aclPolicy);
     return normalizedPath;
   }

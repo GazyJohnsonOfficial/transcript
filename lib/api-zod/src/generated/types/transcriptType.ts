@@ -13,4 +13,5 @@ export const TranscriptType = {
   academic: 'academic',
   english_proficiency: 'english_proficiency',
   foreign_transcript: 'foreign_transcript',
+  attestation: 'attestation',
 } as const;

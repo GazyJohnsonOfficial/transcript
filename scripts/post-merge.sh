@@ -1,4 +1,4 @@
 #!/bin/bash
 set -e
 pnpm install --frozen-lockfile
-pnpm --filter db push
+LOCAL_DB_PATH="$(pwd)/.local-storage/ttu-transcripts.sqlite" NODE_ENV=development pnpm --filter @workspace/db run push

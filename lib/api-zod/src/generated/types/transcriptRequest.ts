@@ -16,6 +16,16 @@ export type TranscriptRequest = TranscriptRequestInput & ({
   serviceFeeGhs: number;
   deliveryFeeGhs: number;
   totalGhs: number;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  expectedDaysMin: number | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  expectedDaysMax: number | null;
   currency: TranscriptRequestCurrency;
   /** @nullable */
   courierName: string | null;

@@ -17,6 +17,7 @@ export const transcriptTypeEnum = pgEnum("transcript_type", [
   "academic",
   "english_proficiency",
   "foreign_transcript",
+  "attestation",
 ]);
 export const deliveryMethodEnum = pgEnum("delivery_method", [
   "digital",
@@ -47,6 +48,11 @@ export const studentCategoryEnum = pgEnum("student_category", [
   "evening",
   "weekend",
 ]);
+export const educationStatusEnum = pgEnum("education_status", [
+  "regular",
+  "evening",
+  "weekend",
+]);
 export const applicantStatusEnum = pgEnum("applicant_status", [
   "continuing",
   "graduate",
@@ -60,6 +66,7 @@ export const paymentStatusEnum = pgEnum("transcript_payment_status", [
   "pending",
   "succeeded",
   "failed",
+  "refund_pending",
   "refunded",
 ]);
 
@@ -78,9 +85,9 @@ export const userRolesTable = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
-    uniqueIndex("transcript_single_host_idx")
+    uniqueIndex("transcript_single_admin_idx")
       .on(table.role)
-      .where(sql`${table.role} = 'host'`),
+      .where(sql`${table.role} = 'admin'`),
     index("transcript_roles_email_idx").on(table.email),
   ],
 );
@@ -125,13 +132,16 @@ export const transcriptRequestsTable = pgTable(
     studentName: text("student_name").notNull(),
     studentIndex: text("student_index").notNull(),
     studentCategory: studentCategoryEnum("student_category").notNull(),
+    educationStatus: educationStatusEnum("education_status")
+      .notNull()
+      .default("regular"),
     programme: text("programme").notNull(),
     department: text("department"),
     applicantStatus: applicantStatusEnum("applicant_status").notNull(),
     admissionYear: integer("admission_year").notNull(),
     completionYear: integer("completion_year"),
     phone: text("phone").notNull(),
-    reason: text("reason").notNull(),
+    reason: text("reason"),
     foreignInstitution: text("foreign_institution"),
     foreignCountry: text("foreign_country"),
     recipientName: text("recipient_name"),
@@ -142,6 +152,8 @@ export const transcriptRequestsTable = pgTable(
     serviceFeePesewas: integer("service_fee_pesewas").notNull(),
     deliveryFeePesewas: integer("delivery_fee_pesewas").notNull(),
     totalPesewas: integer("total_pesewas").notNull(),
+    expectedDaysMin: integer("expected_days_min"),
+    expectedDaysMax: integer("expected_days_max"),
     currency: text("currency").notNull().default("GHS"),
     courierName: text("courier_name"),
     courierTrackingNumber: text("courier_tracking_number"),
@@ -217,6 +229,7 @@ export const transcriptPaymentsTable = pgTable(
     provider: text("provider").notNull(),
     providerReference: text("provider_reference").notNull().unique(),
     providerTransactionId: text("provider_transaction_id"),
+    authorizationUrl: text("authorization_url"),
     amountPesewas: integer("amount_pesewas").notNull(),
     currency: text("currency").notNull().default("GHS"),
     status: paymentStatusEnum("status").notNull().default("pending"),

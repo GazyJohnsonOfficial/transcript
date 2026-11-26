@@ -13,7 +13,7 @@ tags:
   - name: transcript-requests
     description: Applicant transcript request and tracking operations
   - name: staff
-    description: Authorized host workflow operations
+    description: Unified administrator workflow operations
   - name: administration
     description: Administrator pricing and oversight operations
   - name: storage
@@ -121,6 +121,30 @@ paths:
                 $ref: "#/components/schemas/DashboardSummary"
         "401":
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /admin/dashboard:
+    get:
+      operationId: getAdminDashboard
+      tags: [transcript-requests]
+      summary: Get the administrator operations overview
+      responses:
+        "200":
+          description: All-request status counts and processing items that exceeded turnaround
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDashboard"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Administrator access required
           content:
             application/json:
               schema:
@@ -268,11 +292,103 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-  /host/queue:
+  /payments/verify:
     get:
-      operationId: listHostQueue
+      operationId: verifyPayment
+      tags: [transcript-requests]
+      summary: Verify a Paystack transaction for the signed-in applicant
+      parameters:
+        - name: reference
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Verified payment and associated request status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentVerification"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Payment not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /payments/webhook:
+    post:
+      operationId: receivePaystackWebhook
+      tags: [transcript-requests]
+      summary: Receive signed Paystack payment and refund events
+      responses:
+        "200":
+          description: Event accepted
+        "401":
+          description: Invalid webhook signature
+  /admin/orders/{orderId}/cancel:
+    post:
+      operationId: adminCancelTranscriptRequest
+      tags: [administration]
+      summary: Cancel a paid request as an administrator
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Cancellation status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCancelResult"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /orders/{orderId}/refund:
+    post:
+      operationId: refundTranscriptRequest
+      tags: [administration]
+      summary: Request a Paystack refund for a cancelled or flagged request
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Refund processed immediately
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResult"
+        "202":
+          description: Refund accepted and awaiting provider settlement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResult"
+        "400":
+          description: Request is not eligible for refund
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Administrator access required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /staff/queue:
+    get:
+      operationId: listStaffQueue
       tags: [staff]
-      summary: List paid requests for the authorized host
+      summary: List paid requests for the unified administrator
       parameters:
         - name: status
           in: query
@@ -285,9 +401,14 @@ paths:
           schema:
             type: string
             maxLength: 120
+        - name: deliveryMethod
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DeliveryMethod"
       responses:
         "200":
-          description: Host work queue
+          description: Administrator work queue
           content:
             application/json:
               schema:
@@ -295,12 +416,12 @@ paths:
                 items:
                   $ref: "#/components/schemas/TranscriptRequest"
         "403":
-          description: Host or administrator access required
+          description: Administrator access required
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
-  /host/orders/{orderId}/status:
+  /staff/orders/{orderId}/status:
     post:
       operationId: updateRequestStatus
       tags: [staff]
@@ -327,7 +448,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "403":
-          description: Host or administrator access required
+          description: Administrator access required
           content:
             application/json:
               schema:
@@ -446,7 +567,7 @@ paths:
     get:
       operationId: listStaffAccounts
       tags: [administration]
-      summary: List accounts with host or administrator access
+      summary: List the unified administrator account
       responses:
         "200":
           description: Current staff access assignments
@@ -622,7 +743,7 @@ components:
       required: [error]
     TranscriptType:
       type: string
-      enum: [academic, english_proficiency, foreign_transcript]
+      enum: [academic, english_proficiency, foreign_transcript, attestation]
     DeliveryMethod:
       type: string
       enum: [digital, courier]
@@ -641,10 +762,16 @@ components:
         - refunded
     AccountRole:
       type: string
+      enum: [applicant, admin]
+    WorkflowActorRole:
+      type: string
       enum: [applicant, host, admin]
     StudentCategory:
       type: string
       enum: [hnd, degree, top_up, regular, evening, weekend]
+    EducationStatus:
+      type: string
+      enum: [regular, evening, weekend]
     ApplicantStatus:
       type: string
       enum: [continuing, graduate]
@@ -702,10 +829,16 @@ components:
           type: number
         totalGhs:
           type: number
+        expectedDaysMin:
+          type: integer
+          minimum: 1
+        expectedDaysMax:
+          type: integer
+          minimum: 1
         currency:
           type: string
           enum: [GHS]
-      required: [transcriptType, copyCount, deliveryMethod, deliveryRegion, serviceFeeGhs, deliveryFeeGhs, totalGhs, currency]
+      required: [transcriptType, copyCount, deliveryMethod, deliveryRegion, serviceFeeGhs, deliveryFeeGhs, totalGhs, expectedDaysMin, expectedDaysMax, currency]
     TranscriptRequestInput:
       type: object
       properties:
@@ -729,6 +862,8 @@ components:
           maxLength: 60
         studentCategory:
           $ref: "#/components/schemas/StudentCategory"
+        educationStatus:
+          $ref: "#/components/schemas/EducationStatus"
         programme:
           type: string
           minLength: 2
@@ -748,9 +883,9 @@ components:
           minLength: 7
           maxLength: 40
         reason:
-          type: string
-          minLength: 10
+          type: ["string", "null"]
           maxLength: 2000
+          description: Provide at least 30 trimmed characters unless a supporting letter is uploaded.
         identityObjectPath:
           type: string
           minLength: 1
@@ -776,6 +911,7 @@ components:
         - studentName
         - studentIndex
         - studentCategory
+        - educationStatus
         - programme
         - department
         - applicantStatus
@@ -809,6 +945,12 @@ components:
               type: number
             totalGhs:
               type: number
+            expectedDaysMin:
+              type: ["integer", "null"]
+              minimum: 1
+            expectedDaysMax:
+              type: ["integer", "null"]
+              minimum: 1
             currency:
               type: string
               enum: [GHS]
@@ -833,6 +975,8 @@ components:
             - serviceFeeGhs
             - deliveryFeeGhs
             - totalGhs
+            - expectedDaysMin
+            - expectedDaysMax
             - currency
             - courierName
             - courierTrackingNumber
@@ -863,7 +1007,7 @@ components:
         status:
           $ref: "#/components/schemas/RequestStatus"
         actorRole:
-          $ref: "#/components/schemas/AccountRole"
+          $ref: "#/components/schemas/WorkflowActorRole"
         note:
           type: ["string", "null"]
         createdAt:
@@ -888,6 +1032,61 @@ components:
           items:
             $ref: "#/components/schemas/TranscriptRequest"
       required: [role, totalRequests, activeRequests, completedRequests, awaitingPayment, recentRequests]
+    AdminDashboard:
+      type: object
+      properties:
+        totalRequests:
+          type: integer
+        activeRequests:
+          type: integer
+        completedRequests:
+          type: integer
+        awaitingPayment:
+          type: integer
+        issueRequests:
+          type: integer
+        overdueCount:
+          type: integer
+        statusCounts:
+          type: object
+          properties:
+            awaiting_payment:
+              type: integer
+            paid:
+              type: integer
+            verifying:
+              type: integer
+            processing:
+              type: integer
+            collected:
+              type: integer
+            dispatched:
+              type: integer
+            completed:
+              type: integer
+            issue:
+              type: integer
+            cancelled:
+              type: integer
+            refunded:
+              type: integer
+          required: [awaiting_payment, paid, verifying, processing, collected, dispatched, completed, issue, cancelled, refunded]
+        overdueRequests:
+          type: array
+          items:
+            type: object
+            properties:
+              request:
+                $ref: "#/components/schemas/TranscriptRequest"
+              processingStartedAt:
+                type: string
+                format: date-time
+            required: [request, processingStartedAt]
+        recentRequests:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranscriptRequest"
+      required: [totalRequests, activeRequests, completedRequests, awaitingPayment, issueRequests, overdueCount, statusCounts, overdueRequests, recentRequests]
     RequestStatusUpdate:
       type: object
       properties:
@@ -912,6 +1111,37 @@ components:
         reference:
           type: string
       required: [checkoutUrl, reference]
+    PaymentVerification:
+      type: object
+      properties:
+        reference:
+          type: string
+        paymentStatus:
+          type: string
+          enum: [pending, succeeded, failed, refund_pending, refunded]
+        requestStatus:
+          $ref: "#/components/schemas/RequestStatus"
+        needsAttention:
+          type: boolean
+      required: [reference, paymentStatus, requestStatus, needsAttention]
+    RefundResult:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [refund_pending, refunded]
+        requestStatus:
+          $ref: "#/components/schemas/RequestStatus"
+      required: [status, requestStatus]
+    AdminCancelResult:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [cancelled]
+        requestStatus:
+          $ref: "#/components/schemas/RequestStatus"
+      required: [status, requestStatus]
     PricingConfiguration:
       type: object
       properties:
@@ -989,7 +1219,7 @@ components:
           format: email
         role:
           type: string
-          enum: [host, admin, applicant]
+          enum: [admin]
       required: [email, role]
     StaffRoleUpdate:
       type: object
@@ -1019,7 +1249,7 @@ components:
         size:
           type: integer
           minimum: 1
-          maximum: 10485760
+          maximum: 20971520
         contentType:
           type: string
           enum: [application/pdf, image/jpeg, image/png]
@@ -1038,4 +1268,3 @@ components:
         metadata:
           $ref: "#/components/schemas/UploadUrlInput"
       required: [uploadURL, objectPath, metadata]
-

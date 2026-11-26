@@ -10,7 +10,5 @@ export type StaffRoleInputRole = typeof StaffRoleInputRole[keyof typeof StaffRol
 
 
 export const StaffRoleInputRole = {
-  host: 'host',
   admin: 'admin',
-  applicant: 'applicant',
 } as const;

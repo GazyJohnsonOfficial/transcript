@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="220" height="64" viewBox="0 0 220 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="64" viewBox="0 0 280 64" fill="none">
   <rect x="1" y="1" width="62" height="62" rx="17" fill="#173B58"/>
   <path d="M13 24.5 32 15l19 9.5-19 9.4-19-9.4Z" stroke="#E7C66F" stroke-width="2.2" stroke-linejoin="round"/>
   <path d="M19 29v10.1c7.7 6.4 18.3 6.4 26 0V29M51 25v12" stroke="#E7C66F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M26 47h12" stroke="#E7C66F" stroke-width="2.2" stroke-linecap="round"/>
-  <text x="76" y="32" fill="#173B58" font-family="Manrope, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5">TTU</text>
-  <text x="76" y="48" fill="#6F8088" font-family="DM Sans, sans-serif" font-size="8" font-weight="700" letter-spacing="2">TRANSCRIPT SERVICES</text>
+  <text x="76" y="32" fill="#173B58" font-family="Manrope, sans-serif" font-size="19" font-weight="800" letter-spacing=".2">ScholarVault</text>
+  <text x="76" y="48" fill="#6F8088" font-family="DM Sans, sans-serif" font-size="8" font-weight="700" letter-spacing="1.6">TTU TRANSCRIPT SERVICES</text>
 </svg>

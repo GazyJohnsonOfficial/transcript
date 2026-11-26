@@ -20,6 +20,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AdminCancelResult,
+  AdminDashboard,
   CheckoutSession,
   DashboardSummary,
   DeliveryRate,
@@ -28,8 +30,10 @@ import type {
   ErrorEnvelope,
   GetRequestQuoteParams,
   HealthStatus,
-  ListHostQueueParams,
+  ListStaffQueueParams,
+  PaymentVerification,
   PricingConfiguration,
+  RefundResult,
   RequestQuote,
   RequestStatusUpdate,
   RequestTimelineEntry,
@@ -42,7 +46,8 @@ import type {
   TranscriptServiceUpdate,
   TranscriptType,
   UploadUrl,
-  UploadUrlInput
+  UploadUrlInput,
+  VerifyPaymentParams
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -453,6 +458,83 @@ export function useGetDashboardSummary<TData = Awaited<ReturnType<typeof getDash
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetDashboardSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAdminDashboardUrl = () => {
+
+
+
+
+  return `/api/admin/dashboard`
+}
+
+/**
+ * @summary Get the administrator operations overview
+ */
+export const getAdminDashboard = async ( options?: Parameters<typeof customFetch>[1]): Promise<AdminDashboard> => {
+
+  return customFetch<AdminDashboard>(getGetAdminDashboardUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminDashboardQueryKey = () => {
+    return [
+    `/api/admin/dashboard`
+    ] as const;
+    }
+
+
+export const getGetAdminDashboardQueryOptions = <TData = Awaited<ReturnType<typeof getAdminDashboard>>, TError = ErrorType<ErrorEnvelope>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDashboard>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminDashboardQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminDashboard>>> = ({ signal }) => getAdminDashboard({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminDashboard>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminDashboardQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminDashboard>>>
+export type GetAdminDashboardQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary Get the administrator operations overview
+ */
+
+export function useGetAdminDashboard<TData = Awaited<ReturnType<typeof getAdminDashboard>>, TError = ErrorType<ErrorEnvelope>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminDashboard>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminDashboardQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -932,7 +1014,7 @@ export const useStartRequestCheckout = <TError = ErrorType<ErrorEnvelope>,
       return useMutation(getStartRequestCheckoutMutationOptions(options));
     }
 
-export const getListHostQueueUrl = (params?: ListHostQueueParams,) => {
+export const getVerifyPaymentUrl = (params: VerifyPaymentParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -944,15 +1026,15 @@ export const getListHostQueueUrl = (params?: ListHostQueueParams,) => {
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/host/queue?${stringifiedParams}` : `/api/host/queue`
+  return stringifiedParams.length > 0 ? `/api/payments/verify?${stringifiedParams}` : `/api/payments/verify`
 }
 
 /**
- * @summary List paid requests for the authorized host
+ * @summary Verify a Paystack transaction for the signed-in applicant
  */
-export const listHostQueue = async (params?: ListHostQueueParams, options?: Parameters<typeof customFetch>[1]): Promise<TranscriptRequest[]> => {
+export const verifyPayment = async (params: VerifyPaymentParams, options?: Parameters<typeof customFetch>[1]): Promise<PaymentVerification> => {
 
-  return customFetch<TranscriptRequest[]>(getListHostQueueUrl(params),
+  return customFetch<PaymentVerification>(getVerifyPaymentUrl(params),
   {
     ...options,
     method: 'GET'
@@ -965,45 +1047,351 @@ export const listHostQueue = async (params?: ListHostQueueParams, options?: Para
 
 
 
-export const getListHostQueueQueryKey = (params?: ListHostQueueParams,) => {
+export const getVerifyPaymentQueryKey = (params?: VerifyPaymentParams,) => {
     return [
-    `/api/host/queue`, ...(params ? [params] : [])
+    `/api/payments/verify`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListHostQueueQueryOptions = <TData = Awaited<ReturnType<typeof listHostQueue>>, TError = ErrorType<ErrorEnvelope>>(params?: ListHostQueueParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listHostQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getVerifyPaymentQueryOptions = <TData = Awaited<ReturnType<typeof verifyPayment>>, TError = ErrorType<ErrorEnvelope>>(params: VerifyPaymentParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof verifyPayment>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListHostQueueQueryKey(params);
+  const queryKey =  queryOptions?.queryKey ?? getVerifyPaymentQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listHostQueue>>> = ({ signal }) => listHostQueue(params, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof verifyPayment>>> = ({ signal }) => verifyPayment(params, { signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listHostQueue>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof verifyPayment>>, TError, TData> & { queryKey: QueryKey }
 }
 
-export type ListHostQueueQueryResult = NonNullable<Awaited<ReturnType<typeof listHostQueue>>>
-export type ListHostQueueQueryError = ErrorType<ErrorEnvelope>
+export type VerifyPaymentQueryResult = NonNullable<Awaited<ReturnType<typeof verifyPayment>>>
+export type VerifyPaymentQueryError = ErrorType<ErrorEnvelope>
 
 
 /**
- * @summary List paid requests for the authorized host
+ * @summary Verify a Paystack transaction for the signed-in applicant
  */
 
-export function useListHostQueue<TData = Awaited<ReturnType<typeof listHostQueue>>, TError = ErrorType<ErrorEnvelope>>(
- params?: ListHostQueueParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listHostQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export function useVerifyPayment<TData = Awaited<ReturnType<typeof verifyPayment>>, TError = ErrorType<ErrorEnvelope>>(
+ params: VerifyPaymentParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof verifyPayment>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListHostQueueQueryOptions(params,options)
+  const queryOptions = getVerifyPaymentQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReceivePaystackWebhookUrl = () => {
+
+
+
+
+  return `/api/payments/webhook`
+}
+
+/**
+ * @summary Receive signed Paystack payment and refund events
+ */
+export const receivePaystackWebhook = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getReceivePaystackWebhookUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getReceivePaystackWebhookMutationKey = () => ['receivePaystackWebhook'] as const;
+
+export const getReceivePaystackWebhookMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receivePaystackWebhook>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof receivePaystackWebhook>>, TError,void, TContext> => {
+
+const mutationKey = getReceivePaystackWebhookMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receivePaystackWebhook>>, void> = () => {
+
+
+          return  receivePaystackWebhook(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReceivePaystackWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receivePaystackWebhook>>>
+
+    export type ReceivePaystackWebhookMutationError = ErrorType<void>
+
+
+    /**
+ * @summary Receive signed Paystack payment and refund events
+ */
+export const useReceivePaystackWebhook = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receivePaystackWebhook>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof receivePaystackWebhook>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getReceivePaystackWebhookMutationOptions(options));
+    }
+
+export const getAdminCancelTranscriptRequestUrl = (orderId: string,) => {
+
+
+
+
+  return `/api/admin/orders/${orderId}/cancel`
+}
+
+/**
+ * @summary Cancel a paid request as an administrator
+ */
+export const adminCancelTranscriptRequest = async (orderId: string, options?: Parameters<typeof customFetch>[1]): Promise<AdminCancelResult> => {
+
+  return customFetch<AdminCancelResult>(getAdminCancelTranscriptRequestUrl(orderId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getAdminCancelTranscriptRequestMutationKey = () => ['adminCancelTranscriptRequest'] as const;
+
+export const getAdminCancelTranscriptRequestMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminCancelTranscriptRequest>>, TError,AdminCancelTranscriptRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof adminCancelTranscriptRequest>>, TError,AdminCancelTranscriptRequestMutationVariables, TContext> => {
+
+const mutationKey = getAdminCancelTranscriptRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof adminCancelTranscriptRequest>>, AdminCancelTranscriptRequestMutationVariables> = (props) => {
+          const {orderId} = props ?? {};
+
+          return  adminCancelTranscriptRequest(orderId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AdminCancelTranscriptRequestMutationResult = NonNullable<Awaited<ReturnType<typeof adminCancelTranscriptRequest>>>
+
+    export type AdminCancelTranscriptRequestMutationError = ErrorType<ErrorEnvelope>
+    export type AdminCancelTranscriptRequestMutationVariables = {orderId: string}
+
+    /**
+ * @summary Cancel a paid request as an administrator
+ */
+export const useAdminCancelTranscriptRequest = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof adminCancelTranscriptRequest>>, TError,AdminCancelTranscriptRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof adminCancelTranscriptRequest>>,
+        TError,
+        AdminCancelTranscriptRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAdminCancelTranscriptRequestMutationOptions(options));
+    }
+
+export const getRefundTranscriptRequestUrl = (orderId: string,) => {
+
+
+
+
+  return `/api/orders/${orderId}/refund`
+}
+
+/**
+ * @summary Request a Paystack refund for a cancelled or flagged request
+ */
+export const refundTranscriptRequest = async (orderId: string, options?: Parameters<typeof customFetch>[1]): Promise<RefundResult> => {
+
+  return customFetch<RefundResult>(getRefundTranscriptRequestUrl(orderId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRefundTranscriptRequestMutationKey = () => ['refundTranscriptRequest'] as const;
+
+export const getRefundTranscriptRequestMutationOptions = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refundTranscriptRequest>>, TError,RefundTranscriptRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof refundTranscriptRequest>>, TError,RefundTranscriptRequestMutationVariables, TContext> => {
+
+const mutationKey = getRefundTranscriptRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof refundTranscriptRequest>>, RefundTranscriptRequestMutationVariables> = (props) => {
+          const {orderId} = props ?? {};
+
+          return  refundTranscriptRequest(orderId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RefundTranscriptRequestMutationResult = NonNullable<Awaited<ReturnType<typeof refundTranscriptRequest>>>
+
+    export type RefundTranscriptRequestMutationError = ErrorType<ErrorEnvelope>
+    export type RefundTranscriptRequestMutationVariables = {orderId: string}
+
+    /**
+ * @summary Request a Paystack refund for a cancelled or flagged request
+ */
+export const useRefundTranscriptRequest = <TError = ErrorType<ErrorEnvelope>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refundTranscriptRequest>>, TError,RefundTranscriptRequestMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof refundTranscriptRequest>>,
+        TError,
+        RefundTranscriptRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRefundTranscriptRequestMutationOptions(options));
+    }
+
+export const getListStaffQueueUrl = (params?: ListStaffQueueParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/staff/queue?${stringifiedParams}` : `/api/staff/queue`
+}
+
+/**
+ * @summary List paid requests for the unified administrator
+ */
+export const listStaffQueue = async (params?: ListStaffQueueParams, options?: Parameters<typeof customFetch>[1]): Promise<TranscriptRequest[]> => {
+
+  return customFetch<TranscriptRequest[]>(getListStaffQueueUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStaffQueueQueryKey = (params?: ListStaffQueueParams,) => {
+    return [
+    `/api/staff/queue`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListStaffQueueQueryOptions = <TData = Awaited<ReturnType<typeof listStaffQueue>>, TError = ErrorType<ErrorEnvelope>>(params?: ListStaffQueueParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStaffQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStaffQueueQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStaffQueue>>> = ({ signal }) => listStaffQueue(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStaffQueue>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListStaffQueueQueryResult = NonNullable<Awaited<ReturnType<typeof listStaffQueue>>>
+export type ListStaffQueueQueryError = ErrorType<ErrorEnvelope>
+
+
+/**
+ * @summary List paid requests for the unified administrator
+ */
+
+export function useListStaffQueue<TData = Awaited<ReturnType<typeof listStaffQueue>>, TError = ErrorType<ErrorEnvelope>>(
+ params?: ListStaffQueueParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listStaffQueue>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListStaffQueueQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -1021,7 +1409,7 @@ export const getUpdateRequestStatusUrl = (orderId: string,) => {
 
 
 
-  return `/api/host/orders/${orderId}/status`
+  return `/api/staff/orders/${orderId}/status`
 }
 
 /**
@@ -1457,7 +1845,7 @@ export const getListStaffAccountsUrl = () => {
 }
 
 /**
- * @summary List accounts with host or administrator access
+ * @summary List the unified administrator account
  */
 export const listStaffAccounts = async ( options?: Parameters<typeof customFetch>[1]): Promise<StaffAccount[]> => {
 
@@ -1504,7 +1892,7 @@ export type ListStaffAccountsQueryError = ErrorType<ErrorEnvelope>
 
 
 /**
- * @summary List accounts with host or administrator access
+ * @summary List the unified administrator account
  */
 
 export function useListStaffAccounts<TData = Awaited<ReturnType<typeof listStaffAccounts>>, TError = ErrorType<ErrorEnvelope>>(

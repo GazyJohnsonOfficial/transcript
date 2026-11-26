@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
+    "dev": "node ../../scripts/local-api.mjs",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --experimental-strip-types --test ./src/lib/authPolicy.test.mjs ./src/lib/workingDays.test.mjs ./src/lib/routeHelpers.test.mjs ./src/lib/paymentPolicy.test.mjs"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "@clerk/express": "^2.1.76",
     "@clerk/shared": "^4.39.0",
     "@google-cloud/storage": "^8.2.0",

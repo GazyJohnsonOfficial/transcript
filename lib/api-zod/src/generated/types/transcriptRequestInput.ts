@@ -7,6 +7,7 @@
  */
 import type { ApplicantStatus } from './applicantStatus';
 import type { DeliveryMethod } from './deliveryMethod';
+import type { EducationStatus } from './educationStatus';
 import type { StudentCategory } from './studentCategory';
 import type { TranscriptType } from './transcriptType';
 
@@ -31,6 +32,7 @@ export interface TranscriptRequestInput {
      */
   studentIndex: string;
   studentCategory: StudentCategory;
+  educationStatus: EducationStatus;
   /**
      * @minLength 2
      * @maxLength 160
@@ -52,10 +54,11 @@ export interface TranscriptRequestInput {
      */
   phone: string;
   /**
-     * @minLength 10
+     * Provide at least 30 trimmed characters unless a supporting letter is uploaded.
      * @maxLength 2000
+     * @nullable
      */
-  reason: string;
+  reason: string | null;
   /** @minLength 1 */
   identityObjectPath: string;
   /** @nullable */

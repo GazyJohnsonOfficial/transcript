@@ -18,5 +18,9 @@ export interface RequestQuote {
   serviceFeeGhs: number;
   deliveryFeeGhs: number;
   totalGhs: number;
+  /** @minimum 1 */
+  expectedDaysMin: number;
+  /** @minimum 1 */
+  expectedDaysMax: number;
   currency: RequestQuoteCurrency;
 }

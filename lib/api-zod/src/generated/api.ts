@@ -21,7 +21,7 @@ export const HealthCheckResponse = zod.object({
  * @summary List available transcript services
  */
 export const ListTranscriptServicesResponseItem = zod.object({
-  "type": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "type": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "name": zod.string(),
   "description": zod.string(),
   "priceGhs": zod.number().nullable(),
@@ -41,20 +41,26 @@ export const getRequestQuoteQueryCopyCountMax = 10;
 
 
 export const GetRequestQuoteQueryParams = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.coerce.number().int().min(1).max(getRequestQuoteQueryCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.coerce.string().optional()
 })
 
+
+
+
+
 export const GetRequestQuoteResponse = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int(),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1),
+  "expectedDaysMax": zod.number().int().min(1),
   "currency": zod.enum(['GHS'])
 })
 
@@ -93,33 +99,35 @@ export const getDashboardSummaryResponseRecentRequestsItemOneAdmissionYearMax = 
 export const getDashboardSummaryResponseRecentRequestsItemOnePhoneMin = 7;
 export const getDashboardSummaryResponseRecentRequestsItemOnePhoneMax = 40;
 
-export const getDashboardSummaryResponseRecentRequestsItemOneReasonMin = 10;
 export const getDashboardSummaryResponseRecentRequestsItemOneReasonMax = 2000;
 
 
 
 
+
+
 export const GetDashboardSummaryResponse = zod.object({
-  "role": zod.enum(['applicant', 'host', 'admin']),
+  "role": zod.enum(['applicant', 'admin']),
   "totalRequests": zod.number().int(),
   "activeRequests": zod.number().int(),
   "completedRequests": zod.number().int(),
   "awaitingPayment": zod.number().int(),
   "recentRequests": zod.array(zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(getDashboardSummaryResponseRecentRequestsItemOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(getDashboardSummaryResponseRecentRequestsItemOneStudentNameMin).max(getDashboardSummaryResponseRecentRequestsItemOneStudentNameMax),
   "studentIndex": zod.string().min(getDashboardSummaryResponseRecentRequestsItemOneStudentIndexMin).max(getDashboardSummaryResponseRecentRequestsItemOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(getDashboardSummaryResponseRecentRequestsItemOneProgrammeMin).max(getDashboardSummaryResponseRecentRequestsItemOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(getDashboardSummaryResponseRecentRequestsItemOneAdmissionYearMin).max(getDashboardSummaryResponseRecentRequestsItemOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(getDashboardSummaryResponseRecentRequestsItemOnePhoneMin).max(getDashboardSummaryResponseRecentRequestsItemOnePhoneMax),
-  "reason": zod.string().min(getDashboardSummaryResponseRecentRequestsItemOneReasonMin).max(getDashboardSummaryResponseRecentRequestsItemOneReasonMax),
+  "reason": zod.string().max(getDashboardSummaryResponseRecentRequestsItemOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -135,6 +143,164 @@ export const GetDashboardSummaryResponse = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
+  "currency": zod.enum(['GHS']),
+  "courierName": zod.string().nullable(),
+  "courierTrackingNumber": zod.string().nullable(),
+  "issueReason": zod.string().nullable(),
+  "transcriptObjectPath": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})))
+})
+
+
+/**
+ * @summary Get the administrator operations overview
+ */
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneCopyCountMax = 10;
+
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneStudentNameMin = 2;
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneStudentNameMax = 160;
+
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneStudentIndexMin = 2;
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneStudentIndexMax = 60;
+
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneProgrammeMin = 2;
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneProgrammeMax = 160;
+
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneAdmissionYearMin = 1950;
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneAdmissionYearMax = 2100;
+
+export const getAdminDashboardResponseOverdueRequestsItemRequestOnePhoneMin = 7;
+export const getAdminDashboardResponseOverdueRequestsItemRequestOnePhoneMax = 40;
+
+export const getAdminDashboardResponseOverdueRequestsItemRequestOneReasonMax = 2000;
+
+
+
+
+export const getAdminDashboardResponseRecentRequestsItemOneCopyCountMax = 10;
+
+export const getAdminDashboardResponseRecentRequestsItemOneStudentNameMin = 2;
+export const getAdminDashboardResponseRecentRequestsItemOneStudentNameMax = 160;
+
+export const getAdminDashboardResponseRecentRequestsItemOneStudentIndexMin = 2;
+export const getAdminDashboardResponseRecentRequestsItemOneStudentIndexMax = 60;
+
+export const getAdminDashboardResponseRecentRequestsItemOneProgrammeMin = 2;
+export const getAdminDashboardResponseRecentRequestsItemOneProgrammeMax = 160;
+
+export const getAdminDashboardResponseRecentRequestsItemOneAdmissionYearMin = 1950;
+export const getAdminDashboardResponseRecentRequestsItemOneAdmissionYearMax = 2100;
+
+export const getAdminDashboardResponseRecentRequestsItemOnePhoneMin = 7;
+export const getAdminDashboardResponseRecentRequestsItemOnePhoneMax = 40;
+
+export const getAdminDashboardResponseRecentRequestsItemOneReasonMax = 2000;
+
+
+
+
+
+
+export const GetAdminDashboardResponse = zod.object({
+  "totalRequests": zod.number().int(),
+  "activeRequests": zod.number().int(),
+  "completedRequests": zod.number().int(),
+  "awaitingPayment": zod.number().int(),
+  "issueRequests": zod.number().int(),
+  "overdueCount": zod.number().int(),
+  "statusCounts": zod.object({
+  "awaiting_payment": zod.number().int(),
+  "paid": zod.number().int(),
+  "verifying": zod.number().int(),
+  "processing": zod.number().int(),
+  "collected": zod.number().int(),
+  "dispatched": zod.number().int(),
+  "completed": zod.number().int(),
+  "issue": zod.number().int(),
+  "cancelled": zod.number().int(),
+  "refunded": zod.number().int()
+}),
+  "overdueRequests": zod.array(zod.object({
+  "request": zod.object({
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
+  "copyCount": zod.number().int().min(1).max(getAdminDashboardResponseOverdueRequestsItemRequestOneCopyCountMax),
+  "deliveryMethod": zod.enum(['digital', 'courier']),
+  "deliveryRegion": zod.string().nullable(),
+  "studentName": zod.string().min(getAdminDashboardResponseOverdueRequestsItemRequestOneStudentNameMin).max(getAdminDashboardResponseOverdueRequestsItemRequestOneStudentNameMax),
+  "studentIndex": zod.string().min(getAdminDashboardResponseOverdueRequestsItemRequestOneStudentIndexMin).max(getAdminDashboardResponseOverdueRequestsItemRequestOneStudentIndexMax),
+  "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
+  "programme": zod.string().min(getAdminDashboardResponseOverdueRequestsItemRequestOneProgrammeMin).max(getAdminDashboardResponseOverdueRequestsItemRequestOneProgrammeMax),
+  "department": zod.string().nullable(),
+  "applicantStatus": zod.enum(['continuing', 'graduate']),
+  "admissionYear": zod.number().int().min(getAdminDashboardResponseOverdueRequestsItemRequestOneAdmissionYearMin).max(getAdminDashboardResponseOverdueRequestsItemRequestOneAdmissionYearMax),
+  "completionYear": zod.number().int().nullable(),
+  "phone": zod.string().min(getAdminDashboardResponseOverdueRequestsItemRequestOnePhoneMin).max(getAdminDashboardResponseOverdueRequestsItemRequestOnePhoneMax),
+  "reason": zod.string().max(getAdminDashboardResponseOverdueRequestsItemRequestOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
+  "identityObjectPath": zod.string().min(1),
+  "supportingObjectPath": zod.string().nullable(),
+  "foreignInstitution": zod.string().nullable(),
+  "foreignCountry": zod.string().nullable(),
+  "recipientName": zod.string().nullable(),
+  "recipientPhone": zod.string().nullable(),
+  "deliveryCity": zod.string().nullable(),
+  "deliveryAddress": zod.string().nullable()
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "trackingCode": zod.string(),
+  "status": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded']),
+  "serviceFeeGhs": zod.number(),
+  "deliveryFeeGhs": zod.number(),
+  "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
+  "currency": zod.enum(['GHS']),
+  "courierName": zod.string().nullable(),
+  "courierTrackingNumber": zod.string().nullable(),
+  "issueReason": zod.string().nullable(),
+  "transcriptObjectPath": zod.string().nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})),
+  "processingStartedAt": zod.coerce.date()
+})),
+  "recentRequests": zod.array(zod.object({
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
+  "copyCount": zod.number().int().min(1).max(getAdminDashboardResponseRecentRequestsItemOneCopyCountMax),
+  "deliveryMethod": zod.enum(['digital', 'courier']),
+  "deliveryRegion": zod.string().nullable(),
+  "studentName": zod.string().min(getAdminDashboardResponseRecentRequestsItemOneStudentNameMin).max(getAdminDashboardResponseRecentRequestsItemOneStudentNameMax),
+  "studentIndex": zod.string().min(getAdminDashboardResponseRecentRequestsItemOneStudentIndexMin).max(getAdminDashboardResponseRecentRequestsItemOneStudentIndexMax),
+  "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
+  "programme": zod.string().min(getAdminDashboardResponseRecentRequestsItemOneProgrammeMin).max(getAdminDashboardResponseRecentRequestsItemOneProgrammeMax),
+  "department": zod.string().nullable(),
+  "applicantStatus": zod.enum(['continuing', 'graduate']),
+  "admissionYear": zod.number().int().min(getAdminDashboardResponseRecentRequestsItemOneAdmissionYearMin).max(getAdminDashboardResponseRecentRequestsItemOneAdmissionYearMax),
+  "completionYear": zod.number().int().nullable(),
+  "phone": zod.string().min(getAdminDashboardResponseRecentRequestsItemOnePhoneMin).max(getAdminDashboardResponseRecentRequestsItemOnePhoneMax),
+  "reason": zod.string().max(getAdminDashboardResponseRecentRequestsItemOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
+  "identityObjectPath": zod.string().min(1),
+  "supportingObjectPath": zod.string().nullable(),
+  "foreignInstitution": zod.string().nullable(),
+  "foreignCountry": zod.string().nullable(),
+  "recipientName": zod.string().nullable(),
+  "recipientPhone": zod.string().nullable(),
+  "deliveryCity": zod.string().nullable(),
+  "deliveryAddress": zod.string().nullable()
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "trackingCode": zod.string(),
+  "status": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded']),
+  "serviceFeeGhs": zod.number(),
+  "deliveryFeeGhs": zod.number(),
+  "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -166,27 +332,29 @@ export const listMyRequestsResponseOneAdmissionYearMax = 2100;
 export const listMyRequestsResponseOnePhoneMin = 7;
 export const listMyRequestsResponseOnePhoneMax = 40;
 
-export const listMyRequestsResponseOneReasonMin = 10;
 export const listMyRequestsResponseOneReasonMax = 2000;
 
 
 
 
+
+
 export const ListMyRequestsResponseItem = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(listMyRequestsResponseOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(listMyRequestsResponseOneStudentNameMin).max(listMyRequestsResponseOneStudentNameMax),
   "studentIndex": zod.string().min(listMyRequestsResponseOneStudentIndexMin).max(listMyRequestsResponseOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(listMyRequestsResponseOneProgrammeMin).max(listMyRequestsResponseOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(listMyRequestsResponseOneAdmissionYearMin).max(listMyRequestsResponseOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(listMyRequestsResponseOnePhoneMin).max(listMyRequestsResponseOnePhoneMax),
-  "reason": zod.string().min(listMyRequestsResponseOneReasonMin).max(listMyRequestsResponseOneReasonMax),
+  "reason": zod.string().max(listMyRequestsResponseOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -202,6 +370,8 @@ export const ListMyRequestsResponseItem = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -233,27 +403,27 @@ export const createTranscriptRequestBodyAdmissionYearMax = 2100;
 export const createTranscriptRequestBodyPhoneMin = 7;
 export const createTranscriptRequestBodyPhoneMax = 40;
 
-export const createTranscriptRequestBodyReasonMin = 10;
 export const createTranscriptRequestBodyReasonMax = 2000;
 
 
 
 
 export const CreateTranscriptRequestBody = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(createTranscriptRequestBodyCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(createTranscriptRequestBodyStudentNameMin).max(createTranscriptRequestBodyStudentNameMax),
   "studentIndex": zod.string().min(createTranscriptRequestBodyStudentIndexMin).max(createTranscriptRequestBodyStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(createTranscriptRequestBodyProgrammeMin).max(createTranscriptRequestBodyProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(createTranscriptRequestBodyAdmissionYearMin).max(createTranscriptRequestBodyAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(createTranscriptRequestBodyPhoneMin).max(createTranscriptRequestBodyPhoneMax),
-  "reason": zod.string().min(createTranscriptRequestBodyReasonMin).max(createTranscriptRequestBodyReasonMax),
+  "reason": zod.string().max(createTranscriptRequestBodyReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -281,27 +451,29 @@ export const createTranscriptRequestResponseOneAdmissionYearMax = 2100;
 export const createTranscriptRequestResponseOnePhoneMin = 7;
 export const createTranscriptRequestResponseOnePhoneMax = 40;
 
-export const createTranscriptRequestResponseOneReasonMin = 10;
 export const createTranscriptRequestResponseOneReasonMax = 2000;
 
 
 
 
+
+
 export const CreateTranscriptRequestResponse = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(createTranscriptRequestResponseOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(createTranscriptRequestResponseOneStudentNameMin).max(createTranscriptRequestResponseOneStudentNameMax),
   "studentIndex": zod.string().min(createTranscriptRequestResponseOneStudentIndexMin).max(createTranscriptRequestResponseOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(createTranscriptRequestResponseOneProgrammeMin).max(createTranscriptRequestResponseOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(createTranscriptRequestResponseOneAdmissionYearMin).max(createTranscriptRequestResponseOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(createTranscriptRequestResponseOnePhoneMin).max(createTranscriptRequestResponseOnePhoneMax),
-  "reason": zod.string().min(createTranscriptRequestResponseOneReasonMin).max(createTranscriptRequestResponseOneReasonMax),
+  "reason": zod.string().max(createTranscriptRequestResponseOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -317,6 +489,8 @@ export const CreateTranscriptRequestResponse = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -351,27 +525,29 @@ export const getTranscriptRequestResponseOneAdmissionYearMax = 2100;
 export const getTranscriptRequestResponseOnePhoneMin = 7;
 export const getTranscriptRequestResponseOnePhoneMax = 40;
 
-export const getTranscriptRequestResponseOneReasonMin = 10;
 export const getTranscriptRequestResponseOneReasonMax = 2000;
 
 
 
 
+
+
 export const GetTranscriptRequestResponse = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(getTranscriptRequestResponseOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(getTranscriptRequestResponseOneStudentNameMin).max(getTranscriptRequestResponseOneStudentNameMax),
   "studentIndex": zod.string().min(getTranscriptRequestResponseOneStudentIndexMin).max(getTranscriptRequestResponseOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(getTranscriptRequestResponseOneProgrammeMin).max(getTranscriptRequestResponseOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(getTranscriptRequestResponseOneAdmissionYearMin).max(getTranscriptRequestResponseOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(getTranscriptRequestResponseOnePhoneMin).max(getTranscriptRequestResponseOnePhoneMax),
-  "reason": zod.string().min(getTranscriptRequestResponseOneReasonMin).max(getTranscriptRequestResponseOneReasonMax),
+  "reason": zod.string().max(getTranscriptRequestResponseOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -387,6 +563,8 @@ export const GetTranscriptRequestResponse = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -439,27 +617,29 @@ export const cancelTranscriptRequestResponseOneAdmissionYearMax = 2100;
 export const cancelTranscriptRequestResponseOnePhoneMin = 7;
 export const cancelTranscriptRequestResponseOnePhoneMax = 40;
 
-export const cancelTranscriptRequestResponseOneReasonMin = 10;
 export const cancelTranscriptRequestResponseOneReasonMax = 2000;
 
 
 
 
+
+
 export const CancelTranscriptRequestResponse = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(cancelTranscriptRequestResponseOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(cancelTranscriptRequestResponseOneStudentNameMin).max(cancelTranscriptRequestResponseOneStudentNameMax),
   "studentIndex": zod.string().min(cancelTranscriptRequestResponseOneStudentIndexMin).max(cancelTranscriptRequestResponseOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(cancelTranscriptRequestResponseOneProgrammeMin).max(cancelTranscriptRequestResponseOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(cancelTranscriptRequestResponseOneAdmissionYearMin).max(cancelTranscriptRequestResponseOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(cancelTranscriptRequestResponseOnePhoneMin).max(cancelTranscriptRequestResponseOnePhoneMax),
-  "reason": zod.string().min(cancelTranscriptRequestResponseOneReasonMin).max(cancelTranscriptRequestResponseOneReasonMax),
+  "reason": zod.string().max(cancelTranscriptRequestResponseOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -475,6 +655,8 @@ export const CancelTranscriptRequestResponse = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -499,55 +681,105 @@ export const StartRequestCheckoutResponse = zod.object({
 
 
 /**
- * @summary List paid requests for the authorized host
+ * @summary Verify a Paystack transaction for the signed-in applicant
  */
-export const listHostQueueQuerySearchMax = 120;
-
-
-
-export const ListHostQueueQueryParams = zod.object({
-  "status": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded']).optional(),
-  "search": zod.coerce.string().max(listHostQueueQuerySearchMax).optional()
+export const VerifyPaymentQueryParams = zod.object({
+  "reference": zod.coerce.string()
 })
 
-export const listHostQueueResponseOneCopyCountMax = 10;
-
-export const listHostQueueResponseOneStudentNameMin = 2;
-export const listHostQueueResponseOneStudentNameMax = 160;
-
-export const listHostQueueResponseOneStudentIndexMin = 2;
-export const listHostQueueResponseOneStudentIndexMax = 60;
-
-export const listHostQueueResponseOneProgrammeMin = 2;
-export const listHostQueueResponseOneProgrammeMax = 160;
-
-export const listHostQueueResponseOneAdmissionYearMin = 1950;
-export const listHostQueueResponseOneAdmissionYearMax = 2100;
-
-export const listHostQueueResponseOnePhoneMin = 7;
-export const listHostQueueResponseOnePhoneMax = 40;
-
-export const listHostQueueResponseOneReasonMin = 10;
-export const listHostQueueResponseOneReasonMax = 2000;
+export const VerifyPaymentResponse = zod.object({
+  "reference": zod.string(),
+  "paymentStatus": zod.enum(['pending', 'succeeded', 'failed', 'refund_pending', 'refunded']),
+  "requestStatus": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded']),
+  "needsAttention": zod.boolean()
+})
 
 
+/**
+ * @summary Receive signed Paystack payment and refund events
+ */
+export const ReceivePaystackWebhookResponse = zod.unknown()
 
 
-export const ListHostQueueResponseItem = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
-  "copyCount": zod.number().int().min(1).max(listHostQueueResponseOneCopyCountMax),
+/**
+ * @summary Cancel a paid request as an administrator
+ */
+export const AdminCancelTranscriptRequestParams = zod.object({
+  "orderId": zod.coerce.string().uuid()
+})
+
+export const AdminCancelTranscriptRequestResponse = zod.object({
+  "status": zod.enum(['cancelled']),
+  "requestStatus": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded'])
+})
+
+
+/**
+ * @summary Request a Paystack refund for a cancelled or flagged request
+ */
+export const RefundTranscriptRequestParams = zod.object({
+  "orderId": zod.coerce.string().uuid()
+})
+
+export const RefundTranscriptRequestResponse = zod.object({
+  "status": zod.enum(['refund_pending', 'refunded']),
+  "requestStatus": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded'])
+})
+
+
+/**
+ * @summary List paid requests for the unified administrator
+ */
+export const listStaffQueueQuerySearchMax = 120;
+
+
+
+export const ListStaffQueueQueryParams = zod.object({
+  "status": zod.enum(['awaiting_payment', 'paid', 'verifying', 'processing', 'collected', 'dispatched', 'completed', 'issue', 'cancelled', 'refunded']).optional(),
+  "search": zod.coerce.string().max(listStaffQueueQuerySearchMax).optional(),
+  "deliveryMethod": zod.enum(['digital', 'courier']).optional()
+})
+
+export const listStaffQueueResponseOneCopyCountMax = 10;
+
+export const listStaffQueueResponseOneStudentNameMin = 2;
+export const listStaffQueueResponseOneStudentNameMax = 160;
+
+export const listStaffQueueResponseOneStudentIndexMin = 2;
+export const listStaffQueueResponseOneStudentIndexMax = 60;
+
+export const listStaffQueueResponseOneProgrammeMin = 2;
+export const listStaffQueueResponseOneProgrammeMax = 160;
+
+export const listStaffQueueResponseOneAdmissionYearMin = 1950;
+export const listStaffQueueResponseOneAdmissionYearMax = 2100;
+
+export const listStaffQueueResponseOnePhoneMin = 7;
+export const listStaffQueueResponseOnePhoneMax = 40;
+
+export const listStaffQueueResponseOneReasonMax = 2000;
+
+
+
+
+
+
+export const ListStaffQueueResponseItem = zod.object({
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
+  "copyCount": zod.number().int().min(1).max(listStaffQueueResponseOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
-  "studentName": zod.string().min(listHostQueueResponseOneStudentNameMin).max(listHostQueueResponseOneStudentNameMax),
-  "studentIndex": zod.string().min(listHostQueueResponseOneStudentIndexMin).max(listHostQueueResponseOneStudentIndexMax),
+  "studentName": zod.string().min(listStaffQueueResponseOneStudentNameMin).max(listStaffQueueResponseOneStudentNameMax),
+  "studentIndex": zod.string().min(listStaffQueueResponseOneStudentIndexMin).max(listStaffQueueResponseOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
-  "programme": zod.string().min(listHostQueueResponseOneProgrammeMin).max(listHostQueueResponseOneProgrammeMax),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
+  "programme": zod.string().min(listStaffQueueResponseOneProgrammeMin).max(listStaffQueueResponseOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
-  "admissionYear": zod.number().int().min(listHostQueueResponseOneAdmissionYearMin).max(listHostQueueResponseOneAdmissionYearMax),
+  "admissionYear": zod.number().int().min(listStaffQueueResponseOneAdmissionYearMin).max(listStaffQueueResponseOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
-  "phone": zod.string().min(listHostQueueResponseOnePhoneMin).max(listHostQueueResponseOnePhoneMax),
-  "reason": zod.string().min(listHostQueueResponseOneReasonMin).max(listHostQueueResponseOneReasonMax),
+  "phone": zod.string().min(listStaffQueueResponseOnePhoneMin).max(listStaffQueueResponseOnePhoneMax),
+  "reason": zod.string().max(listStaffQueueResponseOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -563,6 +795,8 @@ export const ListHostQueueResponseItem = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -571,7 +805,7 @@ export const ListHostQueueResponseItem = zod.object({
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }))
-export const ListHostQueueResponse = zod.array(ListHostQueueResponseItem)
+export const ListStaffQueueResponse = zod.array(ListStaffQueueResponseItem)
 
 
 /**
@@ -610,27 +844,29 @@ export const updateRequestStatusResponseOneAdmissionYearMax = 2100;
 export const updateRequestStatusResponseOnePhoneMin = 7;
 export const updateRequestStatusResponseOnePhoneMax = 40;
 
-export const updateRequestStatusResponseOneReasonMin = 10;
 export const updateRequestStatusResponseOneReasonMax = 2000;
 
 
 
 
+
+
 export const UpdateRequestStatusResponse = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "copyCount": zod.number().int().min(1).max(updateRequestStatusResponseOneCopyCountMax),
   "deliveryMethod": zod.enum(['digital', 'courier']),
   "deliveryRegion": zod.string().nullable(),
   "studentName": zod.string().min(updateRequestStatusResponseOneStudentNameMin).max(updateRequestStatusResponseOneStudentNameMax),
   "studentIndex": zod.string().min(updateRequestStatusResponseOneStudentIndexMin).max(updateRequestStatusResponseOneStudentIndexMax),
   "studentCategory": zod.enum(['hnd', 'degree', 'top_up', 'regular', 'evening', 'weekend']),
+  "educationStatus": zod.enum(['regular', 'evening', 'weekend']),
   "programme": zod.string().min(updateRequestStatusResponseOneProgrammeMin).max(updateRequestStatusResponseOneProgrammeMax),
   "department": zod.string().nullable(),
   "applicantStatus": zod.enum(['continuing', 'graduate']),
   "admissionYear": zod.number().int().min(updateRequestStatusResponseOneAdmissionYearMin).max(updateRequestStatusResponseOneAdmissionYearMax),
   "completionYear": zod.number().int().nullable(),
   "phone": zod.string().min(updateRequestStatusResponseOnePhoneMin).max(updateRequestStatusResponseOnePhoneMax),
-  "reason": zod.string().min(updateRequestStatusResponseOneReasonMin).max(updateRequestStatusResponseOneReasonMax),
+  "reason": zod.string().max(updateRequestStatusResponseOneReasonMax).nullable().describe('Provide at least 30 trimmed characters unless a supporting letter is uploaded.'),
   "identityObjectPath": zod.string().min(1),
   "supportingObjectPath": zod.string().nullable(),
   "foreignInstitution": zod.string().nullable(),
@@ -646,6 +882,8 @@ export const UpdateRequestStatusResponse = zod.object({
   "serviceFeeGhs": zod.number(),
   "deliveryFeeGhs": zod.number(),
   "totalGhs": zod.number(),
+  "expectedDaysMin": zod.number().int().min(1).nullable(),
+  "expectedDaysMax": zod.number().int().min(1).nullable(),
   "currency": zod.enum(['GHS']),
   "courierName": zod.string().nullable(),
   "courierTrackingNumber": zod.string().nullable(),
@@ -661,7 +899,7 @@ export const UpdateRequestStatusResponse = zod.object({
  */
 export const GetAdminPricingResponse = zod.object({
   "services": zod.array(zod.object({
-  "type": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "type": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "name": zod.string(),
   "description": zod.string(),
   "priceGhs": zod.number().nullable(),
@@ -685,7 +923,7 @@ export const GetAdminPricingResponse = zod.object({
  * @summary Update a transcript service price
  */
 export const UpdateServicePricingParams = zod.object({
-  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript'])
+  "transcriptType": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation'])
 })
 
 export const updateServicePricingBodyPriceGhsMin = 0;
@@ -702,7 +940,7 @@ export const UpdateServicePricingBody = zod.object({
 })
 
 export const UpdateServicePricingResponse = zod.object({
-  "type": zod.enum(['academic', 'english_proficiency', 'foreign_transcript']),
+  "type": zod.enum(['academic', 'english_proficiency', 'foreign_transcript', 'attestation']),
   "name": zod.string(),
   "description": zod.string(),
   "priceGhs": zod.number().nullable(),
@@ -787,7 +1025,7 @@ export const CreateDeliveryRateResponse = zod.object({
 
 
 /**
- * @summary List accounts with host or administrator access
+ * @summary List the unified administrator account
  */
 
 
@@ -795,7 +1033,7 @@ export const CreateDeliveryRateResponse = zod.object({
 export const ListStaffAccountsResponseItem = zod.object({
   "clerkUserId": zod.string().min(1),
   "email": zod.string().email().nullable(),
-  "role": zod.enum(['applicant', 'host', 'admin'])
+  "role": zod.enum(['applicant', 'admin'])
 })
 export const ListStaffAccountsResponse = zod.array(ListStaffAccountsResponseItem)
 
@@ -805,7 +1043,7 @@ export const ListStaffAccountsResponse = zod.array(ListStaffAccountsResponseItem
  */
 export const AssignStaffRoleBody = zod.object({
   "email": zod.string().email(),
-  "role": zod.enum(['host', 'admin', 'applicant'])
+  "role": zod.enum(['admin'])
 })
 
 
@@ -814,7 +1052,7 @@ export const AssignStaffRoleBody = zod.object({
 export const AssignStaffRoleResponse = zod.object({
   "clerkUserId": zod.string().min(1),
   "email": zod.string().email().nullable(),
-  "role": zod.enum(['applicant', 'host', 'admin'])
+  "role": zod.enum(['applicant', 'admin'])
 })
 
 
@@ -829,7 +1067,7 @@ export const UpdateStaffRoleParams = zod.object({
 })
 
 export const UpdateStaffRoleBody = zod.object({
-  "role": zod.enum(['applicant', 'host', 'admin'])
+  "role": zod.enum(['applicant', 'admin'])
 })
 
 
@@ -838,7 +1076,7 @@ export const UpdateStaffRoleBody = zod.object({
 export const UpdateStaffRoleResponse = zod.object({
   "clerkUserId": zod.string().min(1),
   "email": zod.string().email().nullable(),
-  "role": zod.enum(['applicant', 'host', 'admin'])
+  "role": zod.enum(['applicant', 'admin'])
 })
 
 
@@ -847,7 +1085,7 @@ export const UpdateStaffRoleResponse = zod.object({
  */
 export const requestUploadUrlBodyNameMax = 255;
 
-export const requestUploadUrlBodySizeMax = 10485760;
+export const requestUploadUrlBodySizeMax = 20971520;
 
 
 
@@ -860,7 +1098,7 @@ export const RequestUploadUrlBody = zod.object({
 
 export const requestUploadUrlResponseMetadataNameMax = 255;
 
-export const requestUploadUrlResponseMetadataSizeMax = 10485760;
+export const requestUploadUrlResponseMetadataSizeMax = 20971520;
 
 
 
